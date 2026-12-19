@@ -1,0 +1,16 @@
+# runtime state, not source
+/data/
+/logs/
+/.cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.tmp
+
+# native shell build outputs and third-party WebView2 SDK binaries (not redistributed)
+/shell/windows/*.exe
+/shell/windows/*.dll
+/shell/windows/lib/*.dll
+/shell/windows/tests/*.exe
+/shell/linux/shell.log
+/shell/linux/shell.lock

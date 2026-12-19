@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>TLH-strata · 本地对话</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <script src="/assets/theme-boot.js"></script>
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script defer src="/vendor/katex/katex.min.js"></script>
+  <script defer src="/assets/app.js"></script>
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar" id="sidebar" aria-label="会话导航">
+    <div class="brand">
+      <img class="brand-logo" src="/assets/logo.svg" alt="">
+      <div class="brand-copy">
+        <div class="brand-name">TLH<span>-strata</span></div>
+        <div class="brand-tag">本地对话 · Strata 引擎</div>
+      </div>
+      <button class="icon-btn only-mobile" id="sidebarClose" type="button" aria-label="收起侧栏" title="收起侧栏">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+
+    <button class="new-chat" id="newChat" type="button">
+      <span class="new-chat-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
+      <span>新建对话</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+
+    <div class="side-scroll">
+      <div class="side-label"><span>最近对话</span><span class="count-badge" id="convCount">0</span></div>
+      <nav class="conv-list" id="convList" aria-label="历史会话"></nav>
+      <div class="conv-empty" id="convEmpty">
+        <span class="conv-empty-mark">∿</span>
+        <span>还没有历史对话</span>
+      </div>
+    </div>
+
+    <div class="side-foot">
+      <div class="engine-mini" id="engineCard">
+        <span class="status-dot" id="engineDot"></span>
+        <div class="engine-mini-copy">
+          <b>Strata</b>
+          <small id="engineMiniText">正在检测引擎…</small>
+        </div>
+        <span class="engine-state" id="engineStateText">检测中</span>
+      </div>
+      <button class="side-console" id="openSettings" type="button" title="打开设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.2 13.6a1.7 1.7 0 0 0 .34 1.86l.06.06a2 2 0 1 1-2.82 2.82l-.07-.06a1.7 1.7 0 0 0-1.86-.34 1.7 1.7 0 0 0-1.03 1.56v.18a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.86.34l-.06.06a2 2 0 1 1-2.83-2.82l.06-.07a1.7 1.7 0 0 0 .34-1.86 1.7 1.7 0 0 0-1.55-1.03H2.6a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.86l-.06-.06a2 2 0 1 1 2.82-2.83l.07.06a1.7 1.7 0 0 0 1.86.34h.08a1.7 1.7 0 0 0 1.03-1.55V2.6a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1.03 1.55 1.7 1.7 0 0 0 1.86-.34l.06-.06a2 2 0 1 1 2.83 2.82l-.06.07a1.7 1.7 0 0 0-.34 1.86v.08a1.7 1.7 0 0 0 1.55 1.03h.18a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.55 1.03Z"/></svg>
+        <span>设置</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="scrim" id="scrim"></div>
+
+  <main class="main">
+    <header class="topbar">
+      <button class="icon-btn only-mobile" id="menuBtn" type="button" aria-label="打开侧栏" title="打开侧栏">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div class="title-copy">
+        <h1 id="convTitle">新会话</h1>
+        <span id="convSub">Qwen4-35B-A3B · UD-IQ4_XS</span>
+      </div>
+      <div class="top-spacer"></div>
+      <div class="model-pill" id="modelPill" title="由 Strata 提供推理">
+        <span class="model-spark"></span>
+        <span id="modelPillText">Qwen4-35B-A3B · UD-IQ4_XS</span>
+      </div>
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="切换深浅色" title="切换深浅色">
+        <svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.3A8.5 8.5 0 0 1 9.7 3.5 8.5 8.5 0 1 0 20.5 14.3Z"/></svg>
+      </button>
+      <button class="top-console" id="topConsole" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>
+        <span>控制台</span>
+      </button>
+    </header>
+
+    <section class="chat-view" id="chatView" aria-live="polite">
+      <div class="welcome" id="welcome">
+        <div class="welcome-glow"></div>
+        <img class="welcome-logo" src="/assets/logo.svg" alt="">
+        <div class="eyebrow"><span class="eyebrow-line"></span>STRATA POWERED · LOCAL FIRST<span class="eyebrow-line"></span></div>
+        <h2>你好，我是 <span>TLH-strata</span></h2>
+        <p class="welcome-lead">保留 TLH 顺手的那一面，把推理交给 Strata。<br>一个轻量、只在本机说话的聊天客户端。</p>
+        <div class="suggest-grid" id="suggestGrid">
+          <button class="suggest-card" type="button" data-prompt="用通俗的话解释一下：MoE 模型为什么能把一部分专家放在显存、一部分放在内存里同时算？">
+            <span class="suggest-icon blue">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6m-5 3h4M8.5 14.5A6.5 6.5 0 1 1 15.5 14.5c-.9.7-1.5 1.5-1.5 2.5h-4c0-1-.6-1.8-1.5-2.5Z"/></svg>
+            </span>
+            <span class="suggest-copy"><b>解释一个技术问题</b><small>MoE 的专家缓存是怎么回事</small></span>
+            <span class="suggest-arrow">↗</span>
+          </button>
+          <button class="suggest-card" type="button" data-prompt="用 Python 写一个带类型注解的快速排序，并给出一个能直接运行的例子。">
+            <span class="suggest-icon mint">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 8-4 4 4 4m7-8 4 4-4 4M13.5 5l-3 14"/></svg>
+            </span>
+            <span class="suggest-copy"><b>帮我写一段代码</b><small>Python 快速排序，带运行示例</small></span>
+            <span class="suggest-arrow">↗</span>
+          </button>
+          <button class="suggest-card" type="button" data-prompt="请把下面这段话改得更简洁、清楚，同时保留原意：&#10;&#10;">
+            <span class="suggest-icon amber">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h11M4 17h7"/><path d="m17 15 3 2-3 2"/></svg>
+            </span>
+            <span class="suggest-copy"><b>润色一段文字</b><small>更简洁、更清楚，保留原意</small></span>
+            <span class="suggest-arrow">↗</span>
+          </button>
+          <button class="suggest-card" type="button" data-prompt="推荐三部适合周末看的科幻电影，各用一句话说明推荐理由。">
+            <span class="suggest-icon rose">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.2 5 5.3.5-4 3.5 1.2 5.2L12 15.4 7.3 18.2 8.5 13l-4-3.5L9.8 9 12 4Z"/></svg>
+            </span>
+            <span class="suggest-copy"><b>随便聊聊</b><small>推荐三部周末科幻电影</small></span>
+            <span class="suggest-arrow">↗</span>
+          </button>
+        </div>
+        <div class="welcome-foot">
+          <span class="tiny-avatar-stack"><i></i><i></i><i></i></span>
+          <span>历史记录、图片和代码都留在这台电脑上</span>
+        </div>
+      </div>
+
+      <div class="messages" id="messages" hidden></div>
+      <button class="scroll-bottom" id="scrollBottom" type="button" aria-label="回到最新消息" title="回到最新消息">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-5-5 5 5 5-5"/></svg>
+      </button>
+    </section>
+
+    <footer class="composer-shell">
+      <div class="composer" id="composer">
+        <textarea id="input" rows="1" maxlength="200000" placeholder="给 TLH-strata 发消息…" aria-label="消息内容"></textarea>
+        <div class="composer-bar">
+          <div class="composer-hints">
+            <span class="hint-chip" id="ctxHint">32K 上下文</span>
+            <span class="hint-dot">·</span>
+            <button class="effort-trigger" id="effortTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="effortMenu" title="点击调整思考强度">
+              <span id="effortHint">思考强度：默认</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </div>
+          <span class="composer-spacer"></span>
+          <span class="kbd-hint">Enter 发送 · Shift+Enter 换行</span>
+          <button class="send-btn" id="sendBtn" type="button" aria-label="发送消息" title="发送">
+            <span class="send-label">发送</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5-6 6 6-6 6"/></svg>
+          </button>
+          <button class="stop-btn" id="stopBtn" type="button" hidden>
+            <span class="stop-square"></span><span>停止生成</span>
+          </button>
+        </div>
+        <div class="effort-menu" id="effortMenu" role="listbox" aria-label="思考强度" hidden>
+          <div class="effort-menu-title">思考强度 <span>Qwen4</span></div>
+          <button class="effort-option" type="button" role="option" data-effort="" aria-selected="false">
+            <span class="effort-option-copy"><b>跟随模型默认</b><small>当前模型：High</small></span><span class="effort-check">✓</span>
+          </button>
+          <button class="effort-option" type="button" role="option" data-effort="none" aria-selected="false">
+            <span class="effort-option-copy"><b>关闭</b><small>直接回答，不展示思考过程</small></span><span class="effort-check">✓</span>
+          </button>
+          <button class="effort-option" type="button" role="option" data-effort="low" aria-selected="false">
+            <span class="effort-option-copy"><b>低</b><small>少想一点，回答更快</small></span><span class="effort-check">✓</span>
+          </button>
+          <button class="effort-option" type="button" role="option" data-effort="high" aria-selected="false">
+            <span class="effort-option-copy"><b>高</b><small>Qwen4 的默认档位</small></span><span class="effort-check">✓</span>
+          </button>
+          <button class="effort-option" type="button" role="option" data-effort="xhigh" aria-selected="false">
+            <span class="effort-option-copy"><b>超高</b><small>想得更久，适合难题</small></span><span class="effort-check">✓</span>
+          </button>
+        </div>
+      </div>
+      <div class="composer-note">TLH-strata 是一个独立的本地客户端，由 Strata 提供推理。请核查重要信息。</div>
+    </footer>
+  </main>
+
+  <div class="drawer-backdrop" id="consoleBackdrop"></div>
+  <aside class="console-panel" id="consolePanel" aria-hidden="true" aria-label="控制台">
+    <header class="console-head">
+      <div>
+        <div class="console-kicker">CONTROL PANEL</div>
+        <h2>控制台</h2>
+        <p>只留几个真正会调的旋钮，其余交给 Strata。</p>
+      </div>
+      <button class="icon-btn" id="closeConsole" type="button" aria-label="关闭控制台" title="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="console-scroll">
+      <section class="status-card" id="statusCard">
+        <div class="status-main">
+          <span class="status-orb"><span class="status-dot" id="panelDot"></span></span>
+          <div>
+            <div class="status-title"><b id="panelStatusTitle">正在检测 Strata</b><span class="status-tag" id="panelStatusTag">LOCAL</span></div>
+            <div class="status-sub" id="panelStatusSub">127.0.0.1:8080</div>
+          </div>
+        </div>
+        <div class="status-grid">
+          <div><span>推理模型</span><b id="stModel">—</b></div>
+          <div><span>当前上下文</span><b id="stContext">—</b></div>
+          <div><span>引擎版本</span><b id="stBuild">—</b></div>
+          <div><span>服务状态</span><b id="stState">—</b></div>
+        </div>
+        <div class="status-error" id="statusError" hidden></div>
+        <div class="status-actions" id="statusActions" hidden>
+          <button class="btn primary" id="btnStartStrata" type="button">启动 Strata</button>
+          <button class="btn subtle" id="btnRefreshStatus" type="button">重新检测</button>
+        </div>
+        <div class="status-busy" id="statusBusy" hidden><span class="spinner"></span><span id="statusBusyText">Strata 正在启动…</span></div>
+      </section>
+
+      <section class="setting-group">
+        <div class="group-title"><div><span class="step-no">01</span><h3>对话参数</h3></div><span class="group-badge">即时生效</span></div>
+        <p class="group-note">下一次发送消息时使用，不重启引擎。</p>
+
+        <label class="field two-col">
+          <span class="field-label">温度 <small>temperature</small></span>
+          <input id="tempInput" type="number" inputmode="decimal" min="0" max="2" step="0.05" placeholder="自动">
+          <span class="field-hint">留空 = 使用 Strata 当前模型的默认值；越高越发散，范围 0–2。</span>
+        </label>
+
+        <label class="field two-col">
+          <span class="field-label">最大输出 <small>max_tokens</small></span>
+          <select id="maxTokensInput">
+            <option value="512">512 tokens</option>
+            <option value="1024">1,024 tokens</option>
+            <option value="2048">2,048 tokens</option>
+            <option value="4096">4,096 tokens</option>
+            <option value="8192">8,192 tokens</option>
+            <option value="16384">16,384 tokens</option>
+            <option value="32768">32,768 tokens</option>
+          </select>
+          <span class="field-hint">单次回答的上限，不是上下文长度。</span>
+        </label>
+
+        <label class="field">
+          <span class="field-label">系统提示词 <small>system prompt</small></span>
+          <textarea id="systemPromptInput" rows="4" maxlength="16000" placeholder="例如：你是一个简洁、可靠的中文技术助手。"></textarea>
+          <span class="field-hint">可选。下一次请求起作为 system 消息放在对话最前面。</span>
+        </label>
+
+        <div class="group-actions">
+          <button class="btn primary wide" id="btnSaveChatSettings" type="button">保存对话参数</button>
+          <span class="saved-note" id="chatSavedNote"></span>
+        </div>
+      </section>
+
+      <section class="setting-group">
+        <div class="group-title"><div><span class="step-no">02</span><h3>Strata 运行</h3></div><span class="group-badge amber">需重启引擎</span></div>
+        <p class="group-note">选择这个客户端要请求的上下文窗口。模型文件、专家缓存、MTP 和内核由 Strata 自动决定。</p>
+
+        <label class="field two-col">
+          <span class="field-label">上下文长度 <small>context</small></span>
+          <select id="contextInput">
+            <option value="8192">8K</option>
+            <option value="16384">16K</option>
+            <option value="32768">32K</option>
+            <option value="65536">64K</option>
+            <option value="131072">128K</option>
+          </select>
+          <span class="field-hint">修改会重启 Strata，模型重新载入时会有短暂等待。更大的上下文占用更多显存/内存。</span>
+        </label>
+
+        <div class="runtime-warning">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5m0 3h.01"/><path d="M10.3 4.9 2.7 18.1A1.9 1.9 0 0 0 4.3 21h15.4a1.9 1.9 0 0 0 1.6-2.9L13.7 4.9a1.9 1.9 0 0 0-3.4 0Z"/></svg>
+          <span>当前机型只有 8 GB 显存。32K 是这台电脑的起点，不保证 64K / 128K 能放下全部专家缓存。</span>
+        </div>
+
+        <div class="group-actions">
+          <button class="btn secondary wide" id="applyRuntime" type="button">应用上下文并重启 Strata</button>
+        </div>
+      </section>
+
+      <section class="about-card">
+        <div class="about-row"><span>推理引擎</span><b>Strata <span id="aboutVersion">0.2.34</span></b></div>
+        <div class="about-row"><span>模型来源</span><b>由 Strata 官方包管理</b></div>
+        <div class="about-row"><span>本客户端</span><b>TLH-strata v0.0.2</b></div>
+        <p>这里不是 llama.cpp 参数面板：没有 GPU 层数、KV 类型、线程、MoE 或自动精调。需要那些选项时，请回到 TLH 或 Strata 自己的界面。</p>
+        <button class="link-btn" id="btnStopStrata" type="button">停止 Strata 引擎</button>
+      </section>
+    </div>
+  </aside>
+
+  <div class="settings-mask" id="settingsMask" aria-hidden="true">
+    <section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" tabindex="-1">
+      <header class="settings-head">
+        <div>
+          <div class="settings-kicker">PREFERENCES</div>
+          <h2 id="settingsTitle">设置</h2>
+          <p>你的显示资料只保存在这台电脑；这里暂时只放这一项。</p>
+        </div>
+        <button class="icon-btn" id="closeSettings" type="button" aria-label="关闭设置" title="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="settings-body">
+        <div class="profile-heading">
+          <div class="profile-heading-title"><span class="profile-heading-mark"></span>我的资料</div>
+          <span class="profile-heading-tag">仅界面显示</span>
+        </div>
+
+        <label class="field">
+          <span class="field-label">名字 <small>user name</small></span>
+          <input id="settingsUserName" type="text" maxlength="20" placeholder="我" autocomplete="off" spellcheck="false">
+          <span class="field-hint">显示在你的消息上方；留空时使用「我」。</span>
+        </label>
+
+        <div class="field">
+          <span class="field-label">头像 <small>avatar</small></span>
+          <div class="settings-avatar-row">
+            <div class="settings-avatar-wrap"><img id="settingsAvatarPreview" class="settings-avatar" src="/assets/avatars/user.png" alt="头像预览"></div>
+            <div class="settings-avatar-actions">
+              <button class="btn subtle" id="btnUploadAvatar" type="button">上传图片…</button>
+              <button class="btn" id="btnResetAvatar" type="button">使用默认</button>
+              <div class="settings-avatar-hint">支持 PNG / JPG / WebP / GIF，会自动居中裁成 128 × 128 的圆头像。</div>
+            </div>
+          </div>
+          <input id="userAvatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+        </div>
+
+        <p class="profile-note">仅用于界面显示：名字和头像不会进入模型上下文，也不影响回答、权限或任何功能。</p>
+      </div>
+      <footer class="settings-foot">
+        <span class="settings-saved" id="settingsSavedNote"></span>
+        <button class="btn subtle" id="btnCancelSettings" type="button">取消</button>
+        <button class="btn primary" id="btnSaveProfile" type="button">保存设置</button>
+      </footer>
+    </section>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+</div>
+</body>
+</html>
