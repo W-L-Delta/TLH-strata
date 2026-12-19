@@ -3,6 +3,35 @@
 A small GTK3 + WebKit2 window around the same local web app. It is the Linux
 counterpart of the WinForms + WebView2 shell in `../windows`.
 
+## 真机一键安装（推荐）
+
+在真机终端只运行这一条（无需先 clone/装 pip/处理驱动）：
+
+```bash
+bash /home/w-l-delta/WinD/TLH-strata/install-linux.sh
+```
+
+这个脚本是仓库根的 `install-linux.sh`，默认做完整安装并启动界面：
+
+1. 检查 GTK3/WebKit2 GI 绑定，缺了才用 apt 补系统包；
+2. 从 `WinD/StrataLinux/release` 的本地签名源安装 Strata Terminal；
+3. 把 TLH-strata **复制到 `~/TLH-strata`**，运行文件不再留在 WinD；
+4. 把实测的官方 Qwen4-35B-A3B UD-IQ4_XS 所需的 `Strata/data/models` 和
+   `packs` 复制到 **`~/.local/share/strata/data`**（约 50 GB，脚本先检查空间）；
+5. 用 Linux Strata 的 `--plan` 确认模型文件齐全（`download_gb=0`），再从
+   本地镜像准备 q4-lite CUDA12/13 引擎并在 **8091** 启动 Strata；
+6. 为本地 `~/TLH-strata` 写应用菜单项和桌面快捷方式，最后打开 GTK 窗口。
+
+安装后 app、Strata Terminal、引擎、模型、用户数据、快捷方式全部在 Linux
+的 ext4/home 下；WinD 只在安装时作为文件来源。Strata 装好后引擎也在本地，
+后续双击快捷方式不再需要 WinD 镜像或网络。脚本会保留本地日志
+`~/tlh-strata-install-last.log`，并自动复制到 Windows 可读的
+`D:\tlh-strata-install-last.log`（诊断用，不影响 app 运行）；失败会记录
+出错行、退出码、命令和环境摘要。真机如有错误，把这个日志发回来即可。
+
+支持 `--check-only`（只检查路径/离线包/GTK/空间，不安装）、`--skip-start`
+（装好并启动 Strata 但不自动开窗口）。下面保留手动分步说明和排障信息。
+
 ## 真机 Linux（w-l-delta）的路径与离线 Strata 安装
 
 TLH 开发交接记录的真机环境是：D 盘挂载 **`/home/w-l-delta/WinD`**，
