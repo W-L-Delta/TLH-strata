@@ -13,7 +13,6 @@ namespace TLHStrata
     internal sealed class MainForm : Form
     {
         private readonly WebView2 view;
-        private readonly MenuStrip menu;
         private Timer retryTimer;
         private bool shuttingDown;
 
@@ -47,53 +46,14 @@ namespace TLHStrata
             try { RestoreWindowBounds(); } catch (Exception ex) { Program.Trace("restore ex: " + ex); }
             Program.Trace("after RestoreWindowBounds");
 
-            menu = new MenuStrip();
-            menu.BackColor = Color.FromArgb(251, 252, 255);
-            menu.ForeColor = Color.FromArgb(30, 39, 62);
-            menu.Padding = new Padding(8, 3, 8, 3);
-
-            ToolStripMenuItem fileMenu = new ToolStripMenuItem("文件");
-            ToolStripMenuItem openBrowser = new ToolStripMenuItem("在浏览器中打开");
-            openBrowser.Click += delegate { Program.OpenExternal(Program.BaseUrl); };
-            ToolStripMenuItem exitItem = new ToolStripMenuItem("退出");
-            exitItem.Click += delegate { Close(); };
-            fileMenu.DropDownItems.Add(openBrowser);
-            fileMenu.DropDownItems.Add(new ToolStripSeparator());
-            fileMenu.DropDownItems.Add(exitItem);
-
-            ToolStripMenuItem viewMenu = new ToolStripMenuItem("查看");
-            ToolStripMenuItem refresh = new ToolStripMenuItem("刷新");
-            refresh.ShortcutKeys = Keys.F5;
-            refresh.Click += delegate { ReloadPage(); };
-            ToolStripMenuItem devtools = new ToolStripMenuItem("开发者工具");
-            devtools.ShortcutKeys = Keys.F12;
-            devtools.Click += delegate { OpenDevTools(); };
-            viewMenu.DropDownItems.Add(refresh);
-            viewMenu.DropDownItems.Add(devtools);
-
-            ToolStripMenuItem helpMenu = new ToolStripMenuItem("帮助");
-            ToolStripMenuItem about = new ToolStripMenuItem("关于 TLH-strata");
-            about.Click += delegate
-            {
-                MessageBox.Show(this,
-                    "TLH-strata v" + Program.AppVersion + "\r\n\r\n" +
-                    "本地聊天客户端 · Strata 推理引擎。\r\n" +
-                    "窗口只是一个原生外壳，页面由同目录下的 Python 后端提供。\r\n\r\n" +
-                    "关闭窗口不会停止网页后端或 Strata；需要卸载模型请在页面控制台停止引擎。",
-                    "关于 TLH-strata", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            };
-            helpMenu.DropDownItems.Add(about);
-
-            menu.Items.Add(fileMenu);
-            menu.Items.Add(viewMenu);
-            menu.Items.Add(helpMenu);
-            MainMenuStrip = menu;
+            // Deliberately no native menu bar: the page is the whole UI and
+            // already provides settings, console, refresh and links.  The old
+            // 文件/查看/帮助 strip only wasted vertical space.
 
             view = new WebView2();
             view.Dock = DockStyle.Fill;
             view.DefaultBackgroundColor = Color.FromArgb(245, 247, 252);
             Controls.Add(view);
-            Controls.Add(menu);
 
             Load += async delegate { Program.Trace("Load event"); await BootAsync(); };
             Shown += delegate { Program.Trace("Shown event"); };
@@ -163,24 +123,6 @@ namespace TLHStrata
                     MessageBox.Show(this, hint, "TLH-strata", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
-        }
-
-        private void ReloadPage()
-        {
-            try
-            {
-                if (view.CoreWebView2 != null) view.CoreWebView2.Reload();
-            }
-            catch (Exception ex) { Program.Log("reload: " + ex.Message); }
-        }
-
-        private void OpenDevTools()
-        {
-            try
-            {
-                if (view.CoreWebView2 != null) view.CoreWebView2.OpenDevToolsWindow();
-            }
-            catch (Exception ex) { Program.Log("devtools: " + ex.Message); }
         }
 
         private static string EscapeHtml(string text)

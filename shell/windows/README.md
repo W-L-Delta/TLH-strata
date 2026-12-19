@@ -34,9 +34,9 @@ Outputs (gitignored, like TLH's `chat-app/*.exe` / DLLs):
 - Asks the backend once to launch Strata if it is neither connected nor busy;
   the page shows download/loading progress.
 - Loads `http://127.0.0.1:8097/` in WebView2 with a native title bar, app icon,
-  menu (`文件`: 在浏览器中打开 / 退出, `查看`: 刷新 F5 / 开发者工具 F12, `帮助`:
-  关于), and one-instance mutex. Closing the window does not stop backend or
-  Strata.
+  and one-instance mutex. There is no native menu strip: the page already has
+  settings, console, theme toggle, links and normal browser shortcuts (Ctrl+R /
+  Ctrl+Shift+I). Closing the window does not stop backend or Strata.
 - Keeps the main frame on `http://127.0.0.1:8097` / `about:blank`; other
   `http(s)` URLs go to the desktop browser, non-web schemes are blocked.
 - Remembers window size/position in `%LOCALAPPDATA%\TLH-strata\window.txt`.

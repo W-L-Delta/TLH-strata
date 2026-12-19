@@ -3,49 +3,99 @@
 A small GTK3 + WebKit2 window around the same local web app. It is the Linux
 counterpart of the WinForms + WebView2 shell in `../windows`.
 
-## Fresh Linux machine: quick setup
+## 真机 Linux（w-l-delta）的路径与离线 Strata 安装
 
-TLH-strata does not bundle Strata. Install the **Strata Terminal** first (the
-desktop chat app is separate and does not provide the `strata` CLI):
+TLH 开发交接记录的真机环境是：D 盘挂载 **`/home/w-l-delta/WinD`**，
+Windows 仓库 `D:\llama-local-light-harness` 在 Linux 对应
+`/home/w-l-delta/WinD/llama-local-light-harness`，已安装的 TLH 在
+`/home/w-l-delta/llama-local-light-harness`。真机已经有可用的 Python、NVIDIA
+驱动和 TLH，不需要重新做通用 Linux 驱动安装。TLH-strata 的 Windows 仓库在
+`D:\TLH-strata`，所以真机上的目录应当是：
 
 ```bash
-# Ubuntu/Debian prerequisites; Python 3.10+ comes with the distro
-sudo apt update
-sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 git curl
+PROJECT=/home/w-l-delta/WinD/TLH-strata
+ls "$PROJECT/shell/linux/run.sh"
+```
 
-# Official Strata Terminal installer (user-level, no sudo, no desktop entry)
-curl -fsSL --connect-timeout 15 --max-time 120 \
-  https://github.com/Niko1221/Strata/releases/latest/download/install.sh -o /tmp/strata-install.sh
-sh /tmp/strata-install.sh
+真机 Linux **不访问 GitHub**（TLH 必读与交接的硬规矩），因此不要直接在真机
+curl GitHub。Windows 侧已经把 Strata v0.2.34 的离线发布材料放到
+**`D:\StrataLinux\release`**，真机对应：
 
-# The installer normally links ~/.local/bin/strata and ~/.local/share/strata/terminal/current
+```text
+/home/w-l-delta/WinD/StrataLinux/release/
+  install.sh
+  install-manifest.txt
+  latest.json / SHA256SUMS.txt
+  strata-feed.json / strata-feed.json.sig
+  strata-control-0.1.84-linux-x86_64.tar.gz               # Terminal，已核对 SHA-256
+  strata-q4-lite-0.1.84-linux-x86_64-cuda-cuda12.tar.gz   # Qwen4 q4-lite 引擎
+  strata-q4-lite-0.1.84-linux-x86_64-cuda-cuda13.tar.gz   # 同左，CUDA13 版
+```
+
+在真机终端里从这个共享目录起一个仅回环的 HTTP 发布源，再运行官方安装器：
+
+```bash
+cd /home/w-l-delta/WinD/StrataLinux/release
+python3 -m http.server 18099 --bind 127.0.0.1 &
+STRATA_FEED=http://127.0.0.1:18099 sh install.sh
+```
+
+安装器只做用户级安装，应打印 `Checksum ok`、`Signature ok`、
+`Installed. Run: .../strata launch`。它把 Terminal 放到
+`~/.local/share/strata/terminal/<version>`，更新 `terminal/current`，并在
+`~/.local/bin/strata` 建软链；不创建桌面图标，不需要 sudo。这个本地源
+方式已在 WSL 用隔离目录实际跑通（exit 0）。安装后：
+
+```bash
 export PATH="$HOME/.local/bin:$PATH"
 grep -qxF 'export PATH="$HOME/.local/bin:$PATH"' ~/.bashrc || \
   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+hash -r
 strata --version
 strata doctor
 ```
 
-The Terminal includes its own Python. Its engine and model weights are not in
-the installer; `strata launch` downloads them for the detected GPU. On NVIDIA
-install a working driver first (`nvidia-smi`); the latest Strata docs list
-CUDA 13 for driver 580+ and CUDA 12 for older cards. Upstream instructions:
-<https://github.com/Niko1221/Strata/blob/main/docs/INSTALL.md>.
-
-On a dual-boot machine the Windows D: drive is normally mounted read-write as
-`/mnt/d` (or under `/run/media/$USER/...`). TLH's Linux docs describe finding
-Windows disks with a path loop. From that checkout:
+离线镜像只带了 Terminal、签名 feed 和两个 q4-lite 引擎包，**没有带 33.7 GB
+的模型权重**。`strata launch` 首次仍需要能取到模型/（如果选了本地兼容文件，
+则用该文件）。要使用离线引擎源，启动 Strata 时让命令行或 TLH-strata 的环境
+带上：
 
 ```bash
-bash shell/linux/install-desktop-entry.sh   # menu entry + real desktop shortcut
-bash shell/linux/run.sh                     # or double-click TLH-strata on desktop
+export STRATA_UPDATE_FEED=http://127.0.0.1:18099
+# 保持上面的 python3 -m http.server 运行；需要时从同一终端启动 TLH-strata
+bash "$PROJECT/shell/linux/run.sh"
 ```
 
-The shortcut calls `/bin/bash "<checkout>/shell/linux/run.sh"`, so it also works
-when the checkout is on NTFS and the executable bit is ignored. The helper
-honours a localized Desktop folder (through `xdg-user-dir`) and supports
-`TLH_STRATA_DESKTOP_DIR=/some/path` for unusual setups. On GNOME, if the icon
-still says "untrusted", right-click it and choose **Allow Launching** once.
+`STRATA_UPDATE_FEED` 指向本地 HTTP 镜像时，Strata 可从 D 盘取得已镜像的
+CUDA12/13 q4-lite 引擎；模型若有网络或已有本地可用的 GGUF，再按 Strata 的
+选择处理。模型下载需要另算时间/空间。桌面启动不会继承终端临时 export；需要
+的话把 export 写进 shell 配置或桌面启动环境。上游说明：
+<https://github.com/Niko1221/Strata/blob/main/docs/INSTALL.md>。
+
+GTK 原生窗还需要系统 GI 绑定。真机若只是浏览器版 TLH 已安装，先检查：
+
+```bash
+python3 "$PROJECT/shell/linux/tlh_strata_shell.py" --check
+```
+
+若提示 GTK/WebKit2 不可用，再补这两个包（不是驱动或 pip）：
+
+```bash
+sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+# Ubuntu 22.04 使用 gir1.2-webkit2-4.0
+```
+
+然后生成快捷方式并启动：
+
+```bash
+bash "$PROJECT/shell/linux/install-desktop-entry.sh"   # 应用菜单 + 桌面图标
+bash "$PROJECT/shell/linux/run.sh"                     # 或双击 TLH-strata 图标
+```
+
+快捷方式用 `/bin/bash "<checkout>/shell/linux/run.sh"`，所以仓库位于 NTFS
+`WinD`、没有执行位也没问题。脚本通过 `xdg-user-dir DESKTOP` 找本地化桌面目录
+（`TLH_STRATA_DESKTOP_DIR` 可覆盖），同时设置 GNOME 的 trusted 元数据；若仍
+提示不受信任，右键图标选一次「允许启动」。
 
 ## Requirements (Ubuntu / Debian)
 
