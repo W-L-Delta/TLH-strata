@@ -34,7 +34,14 @@
     rootSaving: false,
     pickerOpen: false,
     pickerPath: "",
+    pickerDir: "",
+    pickerFile: "",
+    pickerMode: "folder",
     pickerResolve: null,
+    modelInspecting: false,
+    modelApplying: false,
+    modelProbe: null,
+    modelProbePath: "",
   };
 
   // --------------------------------------------------------------- utilities
@@ -122,13 +129,22 @@
       body: JSON.stringify(payload || {}),
     });
   }
+  function localModelLabel(st) {
+    const label = String((st && st.custom_label) || "").trim();
+    if (label) return label;
+    const path = String((st && st.model_path) || "").trim();
+    const part = path.split(/[\\/]/).filter(Boolean).pop();
+    return part || "本地模型";
+  }
   function prettyModel(st) {
+    if (st && String(st.model_path || "").trim()) return localModelLabel(st);
     const model = String((st && st.model) || "UD-IQ4_XS");
     const fam = String((st && st.family) || "qwen4-35b-a3b");
     const title = fam.toLowerCase().startsWith("qwen4") ? "Qwen4-35B-A3B" : fam.toUpperCase();
     return title + " · " + model;
   }
   function modelTag(st) {
+    if (st && String(st.model_path || "").trim()) return "本地模型";
     const model = String((st && st.model) || "UD-IQ4_XS").replace(/^UD-/, "");
     return "Qwen4 · " + model;
   }
@@ -735,6 +751,7 @@
     $("btnStopStrata").hidden = !connected && !busy;
     $("applyRuntime").disabled = busy;
     $("btnSaveChatSettings").disabled = false;
+    updateModelSourceUI();
     updateComposerUI();
   }
 
@@ -765,6 +782,225 @@
       const opt = document.createElement("option"); opt.value = context; opt.textContent = fmtContext(context); $("contextInput").appendChild(opt);
     }
     if (force || document.activeElement !== $("contextInput")) $("contextInput").value = context;
+    populateModelSettings(force);
+  }
+
+  // ---------------------------------------------------------- local model file
+  function updateModelSourceUI() {
+    if (!S.state) return;
+    const rt = S.state.runtime || {};
+    const custom = String(rt.model_path || "").trim();
+    const busy = !!(S.state.strata && S.state.strata.busy);
+    const card = $("modelCurrent");
+    card.classList.toggle("is-custom", !!custom);
+    if (custom) {
+      $("modelCurrentName").textContent = String(rt.custom_label || "").trim() || localModelLabel(rt);
+      const base = [rt.custom_family, rt.custom_model].filter(Boolean).join(" / ");
+      $("modelCurrentDetail").textContent = custom + (base ? "\n识别为基础：" + base : "");
+      $("aboutModelSource").textContent = "本地模型文件（原地使用）";
+    } else {
+      $("modelCurrentName").textContent = prettyModel({ family: rt.family, model: rt.model });
+      $("modelCurrentDetail").textContent = "Strata 官方模型 · " + String(rt.family || "") + " / " + String(rt.model || "");
+      $("aboutModelSource").textContent = "由 Strata 官方包管理";
+    }
+    $("modelResetRow").hidden = !custom;
+    $("btnResetModel").disabled = busy || S.modelApplying;
+    $("btnApplyModel").disabled = busy || S.modelApplying || !S.modelProbe || !S.modelProbe.accepted || S.modelProbePath !== $("modelPathInput").value.trim();
+  }
+  function setModelInspectNote(message, kind) {
+    const note = $("modelInspectNote");
+    note.className = "model-inspect" + (kind ? " " + kind : "");
+    note.textContent = message || "";
+    note.hidden = !message;
+  }
+  function populateModelSettings(force) {
+    if (!S.state) return;
+    const rt = S.state.runtime || {};
+    if (force) {
+      $("modelPathInput").value = String(rt.model_path || "");
+      $("modelLabelInput").value = String(rt.custom_label || "");
+      S.modelProbe = null;
+      S.modelProbePath = "";
+      setModelInspectNote("", "");
+    }
+    if (force && document.activeElement !== $("modelPathInput")) {
+      $("modelPathInput").value = String(rt.model_path || "");
+    }
+    if (force && document.activeElement !== $("modelLabelInput")) {
+      $("modelLabelInput").value = String(rt.custom_label || "");
+    }
+    updateModelSourceUI();
+  }
+  function invalidateModelProbe(message) {
+    S.modelProbe = null;
+    S.modelProbePath = "";
+    setModelInspectNote(message || "", message ? "" : "");
+    updateModelSourceUI();
+  }
+  function formatModelBytes(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return "";
+    if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(2) + " GB";
+    if (n >= 1024 ** 2) return (n / 1024 ** 2).toFixed(1) + " MB";
+    if (n >= 1024) return Math.round(n / 1024) + " KB";
+    return Math.round(n) + " B";
+  }
+  function modelPathDirname(value) {
+    const s = String(value || "").trim().replace(/^["']|["']$/g, "");
+    const cut = Math.max(s.lastIndexOf("\\"), s.lastIndexOf("/"));
+    if (cut < 0) return "";
+    let dir = s.slice(0, cut);
+    if (/^[a-zA-Z]:$/.test(dir)) dir += "\\";
+    if (/^[a-zA-Z]:\\$/.test(dir)) return dir;
+    return dir.length > 1 ? dir.replace(/[\\/]+$/, "") : dir;
+  }
+  async function inspectModelFile() {
+    if (S.modelInspecting || S.modelApplying) return false;
+    const raw = $("modelPathInput").value.trim();
+    if (!raw) { setModelInspectNote("请先选择模型文件，或填写 .gguf / .strata 文件 / 分片文件夹的绝对路径。", "bad"); $("modelPathInput").focus(); return false; }
+    S.modelInspecting = true;
+    S.modelProbe = null;
+    S.modelProbePath = "";
+    $("btnInspectModel").disabled = true;
+    $("btnInspectModel").textContent = "正在检测…";
+    updateModelSourceUI();
+    setModelInspectNote("正在请 Strata 识别模型文件并做只读预检，较大的文件可能需要十几秒…", "working");
+    try {
+      const data = await postJSON("/api/models/inspect", { path: raw });
+      if ($("modelPathInput").value.trim() !== raw) return false;
+      if (!data.accepted) {
+        const lines = [];
+        const messages = (data.messages || []).concat(data.plain_issues || [], data.issues || []);
+        [...new Set(messages.filter(Boolean))].slice(0, 4).forEach((m) => lines.push("• " + m));
+        setModelInspectNote("Strata 不能直接使用这个模型文件或文件夹。" + (lines.length ? "\n" + lines.join("\n") : ""), "bad");
+        return false;
+      }
+      S.modelProbe = data;
+      S.modelProbePath = raw;
+      const cand = data.candidate || {};
+      const title = data.launch_plan && data.launch_plan.title ? data.launch_plan.title : ((cand.family_title || cand.family || "") + " " + (cand.model || ""));
+      const lines = ["Strata 已识别：" + String(title).trim()];
+      lines.push("基础规格：" + String(cand.family || "") + " / " + String(cand.model || "") + "；你选择的文件会原地使用。");
+      if (data.launch_plan && data.launch_plan.engine_missing) lines.push("提示：切换时 Strata 可能需要先为这个模型系列准备或下载匹配的引擎，首次启动会更久。");
+      const seen = new Set();
+      for (const m of (data.messages || [])) { if (m && !seen.has(m)) { seen.add(m); lines.push("• " + m); } }
+      setModelInspectNote(lines.join("\n"), "ok");
+      const labelInput = $("modelLabelInput");
+      if (!labelInput.value.trim() && cand.suggested_label) labelInput.value = cand.suggested_label;
+      return true;
+    } catch (e) {
+      if ($("modelPathInput").value.trim() === raw) setModelInspectNote(e.message || "检测模型文件失败", "bad");
+      return false;
+    } finally {
+      S.modelInspecting = false;
+      $("btnInspectModel").disabled = false;
+      $("btnInspectModel").textContent = "检测文件";
+      updateModelSourceUI();
+    }
+  }
+  function watchStrataRestart(button, oldText, onSettled) {
+    button.textContent = "正在重启 Strata…";
+    let attempts = 0;
+    const wait = setInterval(async () => {
+      attempts++;
+      await refreshState();
+      const st = (S.state && S.state.strata) || {};
+      if (button.isConnected) {
+        if (st.busy) { button.textContent = "正在重启 Strata…"; return; }
+        clearInterval(wait);
+        button.textContent = oldText;
+        button.disabled = false;
+        S.modelApplying = false;
+        populateConsole(true);
+        if (onSettled) onSettled(st);
+      } else { clearInterval(wait); S.modelApplying = false; }
+      if (attempts > 600) { clearInterval(wait); S.modelApplying = false; }
+    }, 1200);
+  }
+  async function applyModelSettings() {
+    if (S.modelApplying || S.modelInspecting) return;
+    if (S.streaming) { toast("正在生成回答，请先停止再切换模型", "error"); return; }
+    const st = (S.state && S.state.strata) || {};
+    if (st.busy) { toast("Strata 正在启动或重启，请稍后再试", "error"); return; }
+    const path = $("modelPathInput").value.trim();
+    if (!path) { toast("请先选择模型文件或分片文件夹", "error"); $("btnBrowseModel").focus(); return; }
+    if (!S.modelProbe || S.modelProbePath !== path || !S.modelProbe.accepted) {
+      const ok = await inspectModelFile();
+      if (!ok) return;
+    }
+    const probe = S.modelProbe;
+    const label = $("modelLabelInput").value.trim() || (probe.candidate && probe.candidate.suggested_label) || "";
+    const shownTitle = probe.launch_plan && probe.launch_plan.title ? probe.launch_plan.title : path;
+    const okay = window.confirm("将把 Strata 切换为本地模型文件：\n\n" + shownTitle + "\n" + path + (label ? "\n显示名称：" + label : "") + "\n\n需要重启引擎，正在进行的生成会被阻止。Strata 会按这个基础系列选择引擎；首次切换可能需要下载引擎或准备文件。\n\n继续切换并重启？");
+    if (!okay) return;
+    const button = $("btnApplyModel");
+    S.modelApplying = true;
+    button.disabled = true;
+    const oldText = button.textContent;
+    button.textContent = "正在预检并切换模型…";
+    try {
+      const data = await postJSON("/api/settings/model", { model_path: path, custom_label: label });
+      if (S.state && data.changed) {
+        S.state.runtime.model_path = data.model_path;
+        S.state.runtime.custom_label = data.custom_label;
+        S.state.runtime.custom_family = data.custom_family;
+        S.state.runtime.custom_model = data.custom_model;
+      }
+      S.modelProbe = null;
+      S.modelProbePath = "";
+      toast(data.restart_started ? "已开始用本地模型重启 Strata…" : "模型设置没有变化", "ok");
+      await refreshState();
+      if (!data.restart_started) {
+        S.modelApplying = false; button.disabled = false; button.textContent = oldText;
+        populateConsole(true);
+        return;
+      }
+      watchStrataRestart(button, oldText, (after) => {
+        if (after.connected) toast("Strata 已用本地模型启动：" + localModelLabel(S.state.runtime), "ok");
+      });
+    } catch (e) {
+      S.modelApplying = false;
+      button.disabled = false;
+      button.textContent = oldText;
+      toast(e.message || "切换模型失败", "error");
+      updateModelSourceUI();
+    }
+  }
+  async function resetOfficialModel() {
+    if (S.modelApplying || S.modelInspecting) return;
+    if (S.streaming) { toast("正在生成回答，请先停止再切换模型", "error"); return; }
+    const st = (S.state && S.state.strata) || {};
+    if (st.busy) { toast("Strata 正在启动或重启，请稍后再试", "error"); return; }
+    if (!window.confirm("恢复官方默认模型并重启 Strata？\n\n当前本地模型配置会被清空，官方模型文件不受影响；本地文件也不会被删除。")) return;
+    const button = $("btnResetModel");
+    S.modelApplying = true;
+    button.disabled = true;
+    const oldText = button.textContent;
+    button.textContent = "正在恢复…";
+    try {
+      const data = await postJSON("/api/settings/model", { model_path: "", custom_label: "" });
+      if (S.state && data.changed) {
+        S.state.runtime.model_path = "";
+        S.state.runtime.custom_label = "";
+        S.state.runtime.custom_family = "";
+        S.state.runtime.custom_model = "";
+      }
+      toast(data.restart_started ? "已开始用官方默认模型重启 Strata…" : "当前已经是官方默认模型", "ok");
+      await refreshState();
+      if (!data.restart_started) {
+        S.modelApplying = false; button.disabled = false; button.textContent = oldText;
+        populateConsole(true);
+        return;
+      }
+      watchStrataRestart(button, oldText, (after) => {
+        if (after.connected) toast("Strata 已恢复官方默认模型", "ok");
+      });
+    } catch (e) {
+      S.modelApplying = false;
+      button.disabled = false;
+      button.textContent = oldText;
+      toast(e.message || "恢复官方模型失败", "error");
+    }
   }
 
   // ------------------------------------------------------------- state / load
@@ -1190,8 +1426,9 @@
     }
   }
 
-  // ------------------------------------------------------- folder picker modal
+  // ------------------------------------------- folder / model-file picker modal
   const PICKER_FOLDER_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l1.8 2.2h7.2A1.5 1.5 0 0 1 19 9.7v7.8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z"/></svg>';
+  const PICKER_FILE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h4M9 13h6m-6 4h6"/></svg>';
   function pickerMessage(text, isError) {
     const el = $("pickerMessage");
     el.textContent = text;
@@ -1201,23 +1438,40 @@
     const list = $("pickerList");
     list.innerHTML = "";
     if (!rows.length) {
-      list.innerHTML = '<div class="picker-empty">（没有子文件夹）</div>';
+      list.innerHTML = '<div class="picker-empty">' + (S.pickerMode === "model" ? "（没有可用模型文件或子文件夹）" : "（没有子文件夹）") + "</div>";
       return;
     }
     rows.forEach((row) => {
       const item = document.createElement("button");
       item.type = "button";
-      item.className = "picker-item";
+      item.className = "picker-item" + (row.file ? " file" : "") + (row.file && row.path === S.pickerFile ? " selected" : "");
       item.title = row.path;
       const icon = document.createElement("span");
       icon.className = "picker-item-icon";
-      icon.innerHTML = row.parent ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>' : PICKER_FOLDER_ICON;
+      if (row.file) icon.innerHTML = PICKER_FILE_ICON;
+      else if (row.parent) icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>';
+      else icon.innerHTML = PICKER_FOLDER_ICON;
       const name = document.createElement("span");
       name.className = "picker-item-name";
       name.textContent = row.label;
       item.appendChild(icon);
       item.appendChild(name);
-      item.addEventListener("click", () => loadPickerDir(row.path));
+      if (row.file) {
+        const size = document.createElement("span");
+        size.className = "picker-item-size";
+        size.textContent = formatModelBytes(row.size);
+        item.appendChild(size);
+        item.addEventListener("click", () => {
+          S.pickerFile = row.path;
+          list.querySelectorAll(".picker-item.selected").forEach((node) => node.classList.remove("selected"));
+          item.classList.add("selected");
+          $("btnPickerChoose").disabled = false;
+          $("btnPickerChoose").textContent = "使用此文件";
+          pickerMessage("已选中模型文件。确认后点「使用此文件」，回到控制台会自动检测。", false);
+        });
+      } else {
+        item.addEventListener("click", () => loadPickerDir(row.path));
+      }
       list.appendChild(item);
     });
   }
@@ -1225,15 +1479,23 @@
     if (!S.pickerOpen) return;
     const seq = (S.pickerSeq || 0) + 1;
     S.pickerSeq = seq;
+    const modelMode = S.pickerMode === "model";
     S.pickerPath = "";
+    S.pickerDir = "";
+    S.pickerFile = "";
     $("btnPickerChoose").disabled = true;
+    $("btnPickerChoose").textContent = modelMode ? "使用此文件夹" : "选择此文件夹";
     $("pickerList").innerHTML = '<div class="picker-empty">正在读取…</div>';
-    pickerMessage("只读浏览子文件夹；点文件夹进入，选中当前目录后点「选择此文件夹」。", false);
+    pickerMessage(modelMode
+      ? "只读浏览。点文件夹进入；也可以直接选中 .gguf / .strata 文件，或把当前文件夹作为分片目录。"
+      : "只读浏览子文件夹；点文件夹进入，选中当前目录后点「选择此文件夹」。", false);
     try {
-      const data = await fetchJSON("/api/fs?path=" + encodeURIComponent(pathValue || ""));
+      const api = "/api/fs?path=" + encodeURIComponent(pathValue || "") + (modelMode ? "&files=models" : "");
+      const data = await fetchJSON(api);
       if (!S.pickerOpen || seq !== S.pickerSeq) return;
       const cur = data.path || "";
       S.pickerPath = cur;
+      S.pickerDir = cur;
       $("pickerPath").value = cur || pathValue || "";
       $("btnPickerChoose").disabled = !cur;
       const rows = [];
@@ -1243,7 +1505,10 @@
         if (data.parent) rows.push({ label: "..（上一级）", path: data.parent, parent: true });
         const sep = cur.startsWith("/") ? "/" : "\\";
         const base = cur.replace(/[\\/]+$/, "");
-        (data.entries || []).forEach((e) => rows.push({ label: e.name + sep, path: base + sep + e.name }));
+        (data.entries || []).forEach((e) => rows.push({
+          label: e.dir ? e.name + sep : e.name, path: base + sep + e.name,
+          file: !e.dir, size: e.size,
+        }));
       }
       pickerRows(rows);
     } catch (e) {
@@ -1253,11 +1518,16 @@
       $("btnPickerChoose").disabled = true;
     }
   }
-  function openFolderPicker(start) {
+  function openPathPicker(start, mode) {
     if (S.pickerOpen && S.pickerResolve) { const old = S.pickerResolve; S.pickerResolve = null; old(null); }
     return new Promise((resolve) => {
       S.pickerOpen = true;
       S.pickerResolve = resolve;
+      S.pickerMode = mode === "model" ? "model" : "folder";
+      S.pickerFile = "";
+      S.pickerDir = "";
+      $("pickerTitle").textContent = S.pickerMode === "model" ? "选择模型文件" : "选择文件夹";
+      $("pickerKicker").textContent = S.pickerMode === "model" ? "MODEL FILE BROWSER" : "FOLDER BROWSER";
       const initial = String(start || "").trim();
       $("pickerPath").value = initial;
       $("pickerMask").classList.add("open");
@@ -1266,6 +1536,8 @@
       setTimeout(() => { if (S.pickerOpen) $("pickerPath").focus(); }, 100);
     });
   }
+  function openFolderPicker(start) { return openPathPicker(start, "folder"); }
+  function openModelPicker(start) { return openPathPicker(start, "model"); }
   function finishPicker(value) {
     if (!S.pickerOpen) return;
     S.pickerOpen = false;
@@ -1273,7 +1545,17 @@
     $("pickerMask").setAttribute("aria-hidden", "true");
     const resolve = S.pickerResolve;
     S.pickerResolve = null;
+    S.pickerFile = "";
+    S.pickerDir = "";
     if (resolve) resolve(value || null);
+  }
+  async function browseModelIntoInput() {
+    if (S.modelApplying || S.modelInspecting) return;
+    const picked = await openModelPicker(modelPathDirname($("modelPathInput").value));
+    if (!picked) return;
+    $("modelPathInput").value = picked;
+    invalidateModelProbe("文件已选择，正在请 Strata 检测…");
+    await inspectModelFile();
   }
   async function browseRootInto(inputId) {
     const picked = await openFolderPicker($(inputId).value.trim());
@@ -1548,10 +1830,18 @@
     $("settingsRootPath").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); saveRootFromSettings(); } });
     $("btnPickerGo").addEventListener("click", () => loadPickerDir($("pickerPath").value.trim()));
     $("pickerPath").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); loadPickerDir($("pickerPath").value.trim()); } });
-    $("btnPickerChoose").addEventListener("click", () => finishPicker(S.pickerPath));
+    $("btnPickerChoose").addEventListener("click", () => finishPicker(S.pickerFile || S.pickerPath));
     $("btnPickerCancel").addEventListener("click", () => finishPicker(null));
     $("closePicker").addEventListener("click", () => finishPicker(null));
     $("pickerMask").addEventListener("click", (e) => { if (e.target === $("pickerMask")) finishPicker(null); });
+    $("modelPathInput").addEventListener("input", () => {
+      invalidateModelProbe($("modelPathInput").value.trim() ? "路径已更改，请重新检测模型文件。" : "");
+    });
+    $("modelLabelInput").addEventListener("input", () => updateModelSourceUI());
+    $("btnBrowseModel").addEventListener("click", browseModelIntoInput);
+    $("btnInspectModel").addEventListener("click", inspectModelFile);
+    $("btnApplyModel").addEventListener("click", applyModelSettings);
+    $("btnResetModel").addEventListener("click", resetOfficialModel);
     $("openSettings").addEventListener("click", openSettings);
     $("topConsole").addEventListener("click", openConsole);
     $("closeConsole").addEventListener("click", closeConsole);

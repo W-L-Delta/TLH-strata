@@ -52,7 +52,7 @@ class LinuxShellUrlPolicyTests(unittest.TestCase):
     def test_shell_defaults_match_backend(self) -> None:
         self.assertEqual(shell.PORT, 8097)
         self.assertEqual(shell.BASE_URL, "http://127.0.0.1:8097/")
-        self.assertEqual(shell.VERSION, "0.0.3")
+        self.assertEqual(shell.VERSION, "0.0.4")
         self.assertTrue(shell.WMCLASS == "tlh-strata")
 
 

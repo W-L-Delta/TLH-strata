@@ -10,6 +10,7 @@ TLH-strata 是一个独立的本地聊天客户端，不是 TLH 的改名版本�
 - `web/assets/avatars/user.png` 是从 TLH 仓库复用的默认用户头像图（作者自己的资产，随 TLH 以 MIT 发布）。
 - Windows 原生壳中 `shell/windows/src/PythonFinder.cs`、`SingleInstance.cs`、`MiniJson.cs` 由 TLH `chat-app/src/` 的对应文件适配（命名空间/互斥锁名改成 TLH-strata，并补了单实例/启动诊断用途的少量注释）；依赖的 MIT 条件保留。
 - v0.0.3 的分级工作区与首次选择按 TLH 的 `web/assets/chat/workspaces.js`、`render-sidebar.js`、`state.js`、`dialogs.js` 和 `panel/core/panelfs.py` 的设计/规则**重新实现**（复用总工作区→工作区→会话结构、首次 root 选择、默认工作区、目录名去重、legacy 旧路径语义、只读文件夹浏览规则；没有复制 TLH 的完整会话状态或工具权限代码）。TLH 由 `Copyright (c) 2026 llama-local-chat contributors` 以 MIT 发布；相应适配部分同样遵循 [`licenses/TLH-MIT.txt`](licenses/TLH-MIT.txt)。
+- v0.0.4 的本地模型文件选择参考了 TLH 的 `panel/core/pickfile.py`、`panel/assets/ui/pick-file.js`、`panel/assets/ui/actions.js` 的交互（浏览只回填路径、保存后重启生效、取消不算错误）；TLH-strata 用自己已有的本机后端只读文件浏览接口实现，没有复制其原生对话框实现或模型卡逻辑。相应设计思路同样按 TLH 的 MIT 许可使用。
 - TLH 的原许可全文：`Copyright (c) 2026 llama-local-chat contributors`，MIT。上游仓库的 [LICENSE](https://github.com/W-L-Delta/llama-local-light-harness/blob/main/LICENSE)；完整副本也保存在 [`licenses/TLH-MIT.txt`](licenses/TLH-MIT.txt)。
 
 ## Microsoft WebView2 SDK（仅 Windows 构建）

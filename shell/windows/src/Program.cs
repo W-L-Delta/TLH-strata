@@ -18,7 +18,7 @@ namespace TLHStrata
 {
     internal static class Program
     {
-        internal const string AppVersion = "0.0.3";
+        internal const string AppVersion = "0.0.4";
         internal const int Port = 8097;
         internal const string BaseUrl = "http://127.0.0.1:8097/";
         internal const string StateUrl = BaseUrl + "api/state";

@@ -1,7 +1,7 @@
 # TLH-strata 实测记录
 
 - 日期：2026-12-19（本机时间，UTC+8）
-- 项目：`TLH-strata` v0.0.3（GitHub：<https://github.com/W-L-Delta/TLH-strata>，仅推送源码/文档，**无 tag、无 Release**；v0.0.1 的流式修复见第 7 节，v0.0.2 的设置/头像/思考强度回归见第 8 节，版本回退与双端原生壳见第 9 节，**v0.0.3 的分级工作区、首次选择与验证见第 10 节**）
+- 项目：`TLH-strata` v0.0.4（GitHub：<https://github.com/W-L-Delta/TLH-strata>，仅推送源码/文档，**无 tag、无 Release**；v0.0.1 的流式修复见第 7 节，v0.0.2 的设置/头像/思考强度回归见第 8 节，版本回退与双端原生壳见第 9 节，v0.0.3 的分级工作区、首次选择与验证见第 10 节，**v0.0.4 的本地模型文件选择见第 11 节**）
 - 机器：AMD Ryzen 9 8945HX，32 GB 单通道内存，NVIDIA RTX 5060 Laptop **8 GB**，Windows 11
 - 推理：**Strata 0.2.34 / engine 0.1.84**
 - 模型：**Qwen4-35B-A3B · Unsloth UD-IQ4_XS**，由 Strata 官方发布清单下载到 **D 盘**
@@ -308,4 +308,38 @@ python -m compileall tlh_strata             → OK
 
 - 代码升级后重启真实 `127.0.0.1:8097` 后端为 **v0.0.3**；真实 `data\conversations.json` 仍是原有 3 条用户会话，**未替用户选择根目录、未写 workspace_id**，`/api/state` 显示 `onboarding_required=true`、`root_workspace=""`、`workspaces=[]`、`unfiled_conversations=3`。这是有意行为：用户第一次打开新版本时亲自在向导里选总工作区，后端才创建默认目录并把 3 条旧会话原样归入。不得为了测试把真实数据选到一个随便的目录。
 - 原生 Windows 壳重新编译为 0.0.3 并打开后同样显示新的首次向导；Linux 壳的版本常量/单测同步到 0.0.3（Linux GUI 上一轮已实测；本轮为纯后端/浏览器功能，不重复声称 Linux 推理）。
-- GitHub 以普通 `main` 提交推送本轮改动；依然 **0 个 tag、0 个 Release**，所有 TLH-strata 自身版本为 0.0.x（当前 0.0.3）。
+- GitHub 以普通 `main` 提交推送本轮改动；依然 **0 个 tag、0 个 Release**，所有 TLH-strata 自身版本为 0.0.x（v0.0.3 当时；v0.0.4 见第 11 节）。
+
+## 11. v0.0.4：在控制台选择本地模型文件
+
+### 11.1 用户看到的功能
+
+- 控制台由两组扩为三组：`01 对话参数` → **`02 模型文件`** → `03 Strata 运行`。模型区域显示「当前配置」卡片（官方或本地）、路径输入、**浏览…**、显示名称、检测按钮、应用按钮、以及仅在使用本地模型时出现的「恢复官方默认」。
+- 默认仍是 Strata 官方模型 `qwen4-35b-a3b / UD-IQ4_XS`，行为不变。新功能让用户选择本地的 `.gguf`、`.strata` 单文件，或包含分片的文件夹；也可以直接输入绝对路径。文件选择器进入模型模式后同时列出子文件夹和这两种模型文件（名称、大小），其它文件不显示，也不读取/上传模型内容。当前文件夹也可作为 `--model-path` 的分片目录。
+- **先检测，后应用**：从文件选择器点「使用此文件」返回后会自动检测；手填路径则点「检测文件」。检测期间显示进度、按钮禁用。通过后显示 Strata 识别出的系列/基础规格、提示信息；用户可改显示名称；「使用此模型并重启 Strata」才可用。不通过时显示 Strata 的原始原因，应用按钮保持禁用。
+- 点击应用会再次确认（明确要重启、首次可能需要准备/下载对应引擎），POST `/api/settings/model`，成功后显示重启进度；可随时「恢复官方默认」，清空本地配置并用原官方模型重启。官方模型文件/设置不被覆盖；本地文件不复制、不移动、不删除。
+- 如果正在生成回答或 Strata 正在启动/重启，前后端都会阻止切换（HTTP 409 / 按钮状态），不会把运行中的对话弄断。失败/忙碌时不会保存半套配置；异步重启失败沿用控制台现有错误展示与日志。
+
+### 11.2 Strata 能力调研与实现边界
+
+- 本机 Strata Terminal **0.2.34 / engine 0.1.84** 的 `strata launch --help` 明确有 `--model-path PATH`（已有分片文件夹，或一个 `.gguf` / `.strata`）与 `--custom-label NAME`，说明自定义 fine-tune / merge / quantization 原地使用、独立 run config、不替换官方 build。
+- 但只给 `--model-path` 不够：`strata models import --plan --json PATH` 的 `plan.candidate_selection` 会推断基础 `family` / `model`（同时返回 `messages`、`issues`、`plain_issues`、`file_set_status`）；`strata launch` 对自定义文件仍须 `--family` 和 `--model` 指认它按哪个已发布规格运行。因此后端**不信任/不接受前端自选的基础系列**：先调用导入预检取得 Strata 推断值，再用这些值执行 `strata launch ... --plan --output json` 完整预检，成功后只存这组值。
+- 真实只读探测（未启动/替换模型）：对 `D:\llama.cpp\models\Qwen3.6-35B-A3B-UD-Q4_K_M.gguf`（20.61 GB）`models import --plan` 返回 `ok=true`、`custom=true`、`file_set_status=plausible`，候选 `family=qwen36, model=UD-Q4_K_XL, family_title=Qwen3.6-35B-A3B`，并提示这些文件不是 Strata 精确测试过的 build、布局与 qwen36 UD-Q4_K_XL 一致。随后 `launch ... --plan` 返回 `ok=true`、plan `.model.title=Qwen3.6-35B-A3B UD-Q4_K_XL`、`model.own_files=true`、`download.gb=0`、`download.engine_missing=true`。说明可以按此选择，但首次实际启动可能需要先下载匹配引擎/做检查；UI 会把这条提示展示给用户。一次完整 `inspect_model_file` 在本机约 12.1 秒（导入预检 + launch plan 两个只读 CLI 调用）。
+- 另一个真实文件 `D:\llama.cpp\models\Qwen3.5-9B-Q4_K_M.gguf` 的导入计划 `ok=false`，原因是 Qwen3.5 类型不受 Strata 引擎支持（其提示可用 llama-server Custom model API），UI 的红框据此显示拒绝原因且禁用应用。官方已安装的 `trunk40-UD-IQ4_XS.gguf` 直接当 `--model-path` 会被 Strata 拒绝（`not a model size Strata knows`），所以官方模式继续走原 `--family qwen4-35b-a3b --model UD-IQ4_XS`，不把官方内部 trunk 当成自定义文件；不是所有 GGUF 都能被这个功能运行，最终判据是 Strata 预检。
+- 配置 `data/config.json` 的 `strata` 只新增可选键：`model_path`、`custom_label`、`custom_family`、`custom_model`，默认均空；原 `family/model/data_dir/context/...` 保留（官方 fallback）。本地模式 `StrataManager.launch_args` 发 `launch --family <custom_family> --model <custom_model> --model-path <path> --custom-label <label>`，仍附原 `--data-dir/--context/--vision/--tune skip/--mtp/...`；`model_path` 为空时与原官方参数完全一致。context 更新仍可用，重启时会沿用已选本地模型配置。
+- 新 API：`POST /api/models/inspect {path}`（只读预检，返回 accepted/candidate/launch_plan/messages/issues）、`POST /api/settings/model {model_path, custom_label}`（空路径=恢复官方；成功返回 changed/restart_started，忙碌返回 409）。`GET /api/fs?path=&files=models` 才列 `.gguf/.strata` 文件；不带 `files=models` 的工作区文件夹选择仍只返回文件夹。
+- TLH 的参考是 `panel/core/pickfile.py`（原生 OpenFileDialog / zenity / kdialog，只回传主动选的路径）、`panel/assets/ui/pick-file.js`、`panel/assets/ui/actions.js`（浏览填入输入框后需保存；应用并重启生效）。TLH-strata 没有 WebView2 C# `postMessage` 文件桥，所以沿用已经验证过的本机后端只读文件浏览器实现同样的「浏览 → 路径进入表单 → 检测/保存 → 重启」流程；没有照搬原生 PowerShell 对话框，也没有加入 TLH 的模型卡、多模型或自动发现附件功能。
+
+### 11.3 自动化与真实验证
+
+- Python 单测：**36/36 OK**（v0.0.3 的 27 项 + 新增 `tests/test_models.py` 9 项）。覆盖：绝对路径/扩展名/缺失/相对/根目录拒绝、本地标签清洗、模型模式文件列表只列两种文件且有大小；自定义 launch args 使用推断的 family/model/path/label 而不含官方值、`--plan` 不含 `--restart`、恢复官方后回到原 args；mock CLI 的导入计划+launch plan 调用顺序和参数、候选/提示/不支持返回；App apply 保存四字段并 `start(restart=True)`、第二次相同值 no-op、恢复官方重启并清空且保留原官方 model、忙碌/活动会话不调用预检或重启、预检失败/计划失败不改配置、CLI 不可用映射 400。
+- Windows 原生壳重新编译到 0.0.4（`build.ps1` 成功、`build.ps1 -Test` ALL OK）；Linux 壳 `VERSION=0.0.4` 单测通过。前端 `node --check`、Python py_compile 通过；HTML 112 个 id 无重复，JS `$()` 引用 105 个无缺失。
+- **真实浏览器 UI 验证**：Edge headless CDP，1600×1000；隔离的已 onboarded fixture 服务 `127.0.0.1:8098`（v0.0.4，默认官方模型，真实 Strata 连接）。**20 项 UI 检查全部通过，0 个未捕获 JS 异常**：
+  1. 初始控制台模型区正确显示官方 `Qwen4-35B-A3B · UD-IQ4_XS`、路径/标签空、检测可用、应用禁用、恢复默认隐藏、来源标注官方；面板宽 455 无横向溢出。
+  2. 点浏览打开标题「选择模型文件」、kicker `MODEL FILE BROWSER` 的文件选择器，空起点显示 C:\ D:\ E:\。转到真实 `D:\llama.cpp\models` 后显示 7 个 `.gguf` 文件及各自大小（目标 Qwen3.6 文件 20.61 GB）与上一级行；非模型文件不出现。选择行高亮，按钮变「使用此文件」。
+  3. 点击使用后自动调用真实后端预检；约十几秒后绿色提示「Strata 已识别：Qwen3.6-35B-A3B UD-Q4_K_XL」「基础规格：qwen36 / UD-Q4_K_XL」及原始未实测 build 提示、可能需要准备引擎的提示；标签自动建议 `Qwen3.6-35B-A3B`；应用按钮启用，而当前配置卡仍是官方。**检测本身不写 config、不重启，真实 Strata 仍 connected / busy=false / model_path=""**。
+  4. 改显示名「我的 Qwen3.6 微调」保持可用；改路径立即清除检测并禁用应用。真实选择不支持的 Qwen3.5 文件并检测，红色提示 Strata 原文（model type isn't supported / unsupported architecture），应用保持禁用。缺失路径也得到红色「不存在」；API 相对路径返回 HTTP 400「模型文件需要绝对路径」。
+  5. 在官方配置上 POST 清空模型的恢复接口为安全 no-op：HTTP 200、changed=false、restart_started=false。流程结束真实 fixture 配置仍是官方且引擎已连接。
+- 截图（1600×1000）：`docs/screenshots/model-file-panel.png`（控制台新增的模型文件组）、`model-file-picker.png`（真实模型文件浏览，含大小）、`model-file-detected.png`（真实 Strata 预检通过提示）。原始结果 `.cache/model-ui-result.json`；测试服务、Edge profile、隔离数据已清理。
+- **没有做的操作 / 严格说明**：没有在真实引擎上点「使用此模型并重启」或「恢复官方默认」执行实际重启。当前真实配置仍为官方 Qwen4（`/api/state.runtime.model_path=""`，3 条真实会话与数据哈希未变，Strata connected）。成功应用后的配置持久化、`start(restart=True)` 调用和恢复官方由 mock 单测验证；真实 `launch --plan` 已验证 Strata 接受该 Qwen3.6 文件的参数组合，但首次真正切换可能触发引擎下载/硬件兼容检查，不能把预检通过说成已完成真实 qwen36 推理。
+- README 保持用户要求的极简（只说明姊妹项目与源码安装），本文件的本地细节不写回 README。v0.0.4 改动提交并推送到当前 `linux` 分支，main 不动，仍无 tag/Release。

@@ -153,10 +153,12 @@ def _filesystem_roots() -> list[str]:
     return roots
 
 
-def list_filesystem(raw_path: object) -> dict:
-    """Read-only directory browser for choosing the total workspace.
+def list_filesystem(raw_path: object, *, model_files: bool = False) -> dict:
+    """Read-only browser for the workspace folder chooser and model file chooser.
 
-    Files are deliberately not returned: the picker is for directories only.
+    By default only directories are returned.  With ``model_files=True`` visible
+    ``.gguf`` / ``.strata`` files are listed too (names and sizes only, never
+    contents).  Model weights are never copied or uploaded by this endpoint.
     Empty path returns roots (drives on Windows; / and home on POSIX).
     """
     raw = str(raw_path or "").strip()
@@ -181,18 +183,25 @@ def list_filesystem(raw_path: object) -> dict:
         with os.scandir(path) as iterator:
             for item in iterator:
                 try:
-                    if not item.is_dir():
+                    if item.is_dir():
+                        entries.append({"name": _safe_text(item.name), "dir": True})
+                    elif model_files and item.is_file() and Path(item.name).suffix.lower() in (".gguf", ".strata"):
+                        try:
+                            size = item.stat().st_size
+                        except OSError:
+                            size = 0
+                        entries.append({"name": _safe_text(item.name), "dir": False, "size": size})
+                    else:
                         continue
                 except OSError:
                     continue
-                entries.append({"name": _safe_text(item.name), "dir": True})
                 if len(entries) >= 1000:
                     break
     except PermissionError as exc:
         raise WorkspaceError(f"没有权限读取这个目录：{path}") from exc
     except OSError as exc:
         raise WorkspaceError(f"无法读取目录 {path}：{exc}") from exc
-    entries.sort(key=lambda item: item["name"].casefold())
+    entries.sort(key=lambda item: (not item["dir"], item["name"].casefold()))
     parent = str(path.parent) if path.parent != path else ""
     return {"path": _safe_text(path), "parent": _safe_text(parent) if parent else "",
             "roots": [], "entries": entries}

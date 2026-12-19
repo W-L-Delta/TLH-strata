@@ -27,7 +27,7 @@ from typing import Any, Iterable, Iterator, Mapping
 from . import __version__
 from .config import APP_ROOT, WEB_DIR, Config
 from .store import ConversationStore
-from .strata import StrataError, StrataManager
+from .strata import StrataError, StrataManager, clean_model_label
 from .workspaces import WorkspaceBusy, WorkspaceError, list_filesystem
 
 HOST = "127.0.0.1"
@@ -76,7 +76,9 @@ class App:
             "unfiled_conversations": sum(1 for c in conversations if not c.get("workspace_id")),
             "chat": cfg.get("chat") or {},
             "profile": {"name": "", "avatar": "", **((cfg.get("profile") or {}))},
-            "runtime": {k: (cfg.get("strata") or {}).get(k) for k in ("context", "model", "family", "data_dir")},
+            "runtime": {k: (cfg.get("strata") or {}).get(k) for k in (
+                "context", "model", "family", "data_dir", "model_path", "custom_label",
+                "custom_family", "custom_model")},
             "context_choices": list(CONTEXT_CHOICES),
             "effort_choices": list(EFFORT_CHOICES),
             "ui": cfg.get("ui") or {},
@@ -195,6 +197,83 @@ class App:
         self.config.patch("chat", updates)
         merged = {**current, **updates}
         return {"ok": True, "chat": merged}
+
+    def inspect_model_file(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Read-only preflight for the control panel's local model file chooser."""
+        try:
+            info = self.strata.inspect_model_file(payload.get("path"))
+        except StrataError as exc:
+            raise ValueError(str(exc)) from exc
+        return {"ok": True, **info}
+
+    def update_model_settings(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Use a local model file (or reset to the official one) and restart Strata.
+
+        Only Strata's own import plan decides the base family/size and whether
+        the files are usable.  We store those discovered values, never arbitrary
+        model identifiers from the browser.
+        """
+        fields = ("model_path", "custom_label", "custom_family", "custom_model")
+        cfg = self.config.section("strata")
+        old = {key: str(cfg.get(key) or "") for key in fields}
+        raw = payload.get("model_path")
+        if raw is None:
+            raise ValueError("缺少模型文件路径")
+        if str(raw).strip():
+            # A CLI preflight can take several seconds; refuse early if a
+            # restart would not be allowed anyway.
+            with self._active_lock:
+                if self._active:
+                    return {"ok": False, "busy": True, "error": "有会话正在生成，请先停止再切换模型"}
+            if self.strata._busy_now():
+                return {"ok": False, "busy": True, "error": "Strata 正在启动或重启，请稍后再试"}
+            try:
+                info = self.strata.inspect_model_file(raw)
+            except StrataError as exc:
+                raise ValueError(str(exc)) from exc
+            if not info.get("accepted") or not info.get("candidate"):
+                reason = (info.get("messages") or ["Strata 不能使用这个本地模型"])[0]
+                raise ValueError("Strata 不能使用所选模型文件：" + str(reason))
+            candidate = info["candidate"]
+            label = (clean_model_label(payload.get("custom_label"))
+                     or clean_model_label(candidate.get("suggested_label"))
+                     or clean_model_label(Path(info["path"]).stem) or "本地模型")
+            try:
+                plan = self.strata.plan_custom_model(
+                    path=info["path"], family=str(candidate["family"]),
+                    model=str(candidate["model"]), label=label,
+                )
+            except StrataError as exc:
+                raise ValueError(str(exc)) from exc
+            updates = {
+                "model_path": info["path"], "custom_label": label,
+                "custom_family": str(candidate["family"]), "custom_model": str(candidate["model"]),
+            }
+        else:
+            info = None
+            plan = None
+            label = ""
+            updates = {key: "" for key in fields}
+        if updates == old:
+            return {"ok": True, "changed": False, "restart_started": False,
+                    "model_path": old["model_path"], "custom_label": old["custom_label"]}
+        with self._active_lock:
+            if self._active:
+                return {"ok": False, "busy": True, "error": "有会话正在生成，请先停止再切换模型"}
+        if self.strata._busy_now():
+            return {"ok": False, "busy": True, "error": "Strata 正在启动或重启，请稍后再试"}
+        health = self.strata.health(timeout=1.0)
+        self.config.patch("strata", updates)
+        started = self.strata.start(restart=True) if health else self.strata.start(restart=False)
+        if not started:
+            self.config.patch("strata", old)
+            return {"ok": False, "busy": True, "error": "Strata 正在启动或重启，请稍后再试"}
+        return {
+            "ok": True, "changed": True, "restart_started": True,
+            "model_path": updates["model_path"], "custom_label": label,
+            "custom_family": updates["custom_family"], "custom_model": updates["custom_model"],
+            "plan": plan,
+        }
 
     def update_runtime_settings(self, payload: Mapping[str, Any]) -> dict[str, Any]:
         if "context" not in payload:
@@ -381,8 +460,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/fs":
                 query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 raw_path = (query.get("path") or [""])[0]
+                want_models = (query.get("files") or [""])[0].lower() in ("model", "models")
                 try:
-                    listing = list_filesystem(raw_path)
+                    listing = list_filesystem(raw_path, model_files=want_models)
                 except WorkspaceError as exc:
                     self._json(400, {"ok": False, "error": str(exc)})
                     return
@@ -486,6 +566,20 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(400, {"ok": False, "error": str(exc)})
                     return
                 self._json(200, result)
+            elif path == "/api/models/inspect":
+                try:
+                    result = self.app.inspect_model_file(body)
+                except ValueError as exc:
+                    self._json(400, {"ok": False, "error": str(exc)})
+                    return
+                self._json(200, result)
+            elif path == "/api/settings/model":
+                try:
+                    result = self.app.update_model_settings(body)
+                except ValueError as exc:
+                    self._json(400, {"ok": False, "error": str(exc)})
+                    return
+                self._json(200 if result.get("ok") else 409, result)
             elif path == "/api/settings/runtime":
                 try:
                     result = self.app.update_runtime_settings(body)

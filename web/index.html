@@ -266,9 +266,48 @@
         </div>
       </section>
 
+      <section class="setting-group model-setting" id="modelSettingGroup">
+        <div class="group-title"><div><span class="step-no">02</span><h3>模型文件</h3></div><span class="group-badge amber">需重启引擎</span></div>
+        <p class="group-note">默认使用 Strata 官方模型；也可以选择本地的 GGUF / .strata 文件或分片文件夹。你的模型原地使用，不会被复制或删除，官方模型也不会被覆盖。</p>
+
+        <div class="model-current" id="modelCurrent">
+          <span class="model-current-dot" aria-hidden="true"></span>
+          <div>
+            <small>当前配置</small>
+            <b id="modelCurrentName">正在读取模型配置…</b>
+            <span id="modelCurrentDetail"></span>
+          </div>
+        </div>
+
+        <label class="field" for="modelPathInput">
+          <span class="field-label">本地模型文件 <small>model file</small></span>
+          <div class="model-path-row">
+            <input id="modelPathInput" type="text" maxlength="2048" placeholder="例如 D:\models\my-finetune.gguf，或分片所在文件夹" autocomplete="off" spellcheck="false">
+            <button class="btn subtle" id="btnBrowseModel" type="button">浏览…</button>
+          </div>
+          <span class="field-hint">可选择 .gguf / .strata 单文件，或包含分片的文件夹。是否兼容由本机 Strata 判断。</span>
+        </label>
+
+        <label class="field" for="modelLabelInput">
+          <span class="field-label">显示名称 <small>custom label</small></span>
+          <input id="modelLabelInput" type="text" maxlength="80" placeholder="例如 我的微调模型" autocomplete="off" spellcheck="false">
+          <span class="field-hint">可选。给本地构建起个名字，只用于显示；不覆盖官方模型。</span>
+        </label>
+
+        <div class="model-inspect" id="modelInspectNote" role="status" hidden></div>
+        <div class="group-actions model-actions">
+          <button class="btn subtle" id="btnInspectModel" type="button">检测文件</button>
+          <button class="btn primary" id="btnApplyModel" type="button" disabled>使用此模型并重启 Strata</button>
+        </div>
+        <div class="model-default-row" id="modelResetRow">
+          <span>想用回官方安装的模型？</span>
+          <button class="link-btn" id="btnResetModel" type="button">恢复官方默认</button>
+        </div>
+      </section>
+
       <section class="setting-group">
-        <div class="group-title"><div><span class="step-no">02</span><h3>Strata 运行</h3></div><span class="group-badge amber">需重启引擎</span></div>
-        <p class="group-note">选择这个客户端要请求的上下文窗口。模型文件、专家缓存、MTP 和内核由 Strata 自动决定。</p>
+        <div class="group-title"><div><span class="step-no">03</span><h3>Strata 运行</h3></div><span class="group-badge amber">需重启引擎</span></div>
+        <p class="group-note">选择这个客户端要请求的上下文窗口。专家缓存、MTP 和内核由 Strata 自动决定。</p>
 
         <label class="field two-col">
           <span class="field-label">上下文长度 <small>context</small></span>
@@ -294,8 +333,8 @@
 
       <section class="about-card">
         <div class="about-row"><span>推理引擎</span><b>Strata <span id="aboutVersion">0.2.34</span></b></div>
-        <div class="about-row"><span>模型来源</span><b>由 Strata 官方包管理</b></div>
-        <div class="about-row"><span>本客户端</span><b>TLH-strata v0.0.3</b></div>
+        <div class="about-row"><span>模型来源</span><b id="aboutModelSource">由 Strata 官方包管理</b></div>
+        <div class="about-row"><span>本客户端</span><b>TLH-strata v0.0.4</b></div>
         <p>这里不是 llama.cpp 参数面板：没有 GPU 层数、KV 类型、线程、MoE 或自动精调。需要那些选项时，请回到 TLH 或 Strata 自己的界面。</p>
         <button class="link-btn" id="btnStopStrata" type="button">停止 Strata 引擎</button>
       </section>
@@ -405,7 +444,7 @@
   <div class="picker-mask" id="pickerMask" aria-hidden="true">
     <section class="picker-dialog" role="dialog" aria-modal="true" aria-labelledby="pickerTitle" tabindex="-1">
       <header class="picker-head">
-        <div><div class="settings-kicker">FOLDER BROWSER</div><h2 id="pickerTitle">选择文件夹</h2></div>
+        <div><div class="settings-kicker" id="pickerKicker">FOLDER BROWSER</div><h2 id="pickerTitle">选择文件夹</h2></div>
         <button class="icon-btn" id="closePicker" type="button" aria-label="关闭文件夹选择" title="关闭">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>

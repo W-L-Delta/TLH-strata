@@ -1,7 +1,8 @@
 """Small, explicit configuration for TLH-strata.
 
-The client deliberately exposes only a handful of settings.  Everything else
-(model files, expert placement, kernel selection, ...) belongs to Strata.
+The client deliberately exposes only a handful of settings.  A user may point
+Strata at a local compatible model file, but validation, engine selection,
+expert placement, kernels and everything else still belong to Strata.
 """
 
 from __future__ import annotations
@@ -84,6 +85,15 @@ def default_config(data_dir: Path | None = None) -> dict[str, Any]:
             "port": 8091,
             "family": "qwen4-35b-a3b",
             "model": "UD-IQ4_XS",
+            # Optional local model files (Strata launch --model-path).  Empty
+            # model_path means use the official family/model above.  For a
+            # compatible fine-tune Strata still needs its base family and the
+            # published size whose layout it matches; those are discovered by
+            # `strata models import --plan` and stored separately.
+            "model_path": "",
+            "custom_label": "",
+            "custom_family": "",
+            "custom_model": "",
             "data_dir": str(home / "data"),
             "context": 32768,
             "vision": "off",
