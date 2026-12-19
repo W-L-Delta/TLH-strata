@@ -1,7 +1,7 @@
 # TLH-strata 实测记录
 
 - 日期：2026-12-19（本机时间，UTC+8）
-- 项目：`TLH-strata` v0.0.2（GitHub：<https://github.com/W-L-Delta/TLH-strata>，仅推送源码/文档，**无 tag、无 Release**；v0.0.1 的流式修复见第 7 节，v0.0.2 的设置/头像/思考强度回归见第 8 节，版本回退与双端原生壳见第 9 节）
+- 项目：`TLH-strata` v0.0.3（GitHub：<https://github.com/W-L-Delta/TLH-strata>，仅推送源码/文档，**无 tag、无 Release**；v0.0.1 的流式修复见第 7 节，v0.0.2 的设置/头像/思考强度回归见第 8 节，版本回退与双端原生壳见第 9 节，**v0.0.3 的分级工作区、首次选择与验证见第 10 节**）
 - 机器：AMD Ryzen 9 8945HX，32 GB 单通道内存，NVIDIA RTX 5060 Laptop **8 GB**，Windows 11
 - 推理：**Strata 0.2.34 / engine 0.1.84**
 - 模型：**Qwen4-35B-A3B · Unsloth UD-IQ4_XS**，由 Strata 官方发布清单下载到 **D 盘**
@@ -205,7 +205,7 @@ python -m compileall tlh_strata             → OK
 
 ### 工作区说明
 
-**v0.0.2 仍然没有 TLH 的「工作区」功能**：没有工作区分组、聊天绑定文件夹、跨会话的系统提示/路径权限或按项目组织。当前左侧只有扁平的历史会话列表。状态里也没有 `workspaces` 字段。数据仍然是 `data\config.json`（含资料）和 `data\conversations.json`。这是后续功能，不在本次三项修改里。
+**v0.0.2 仍然没有 TLH 的「工作区」功能**：没有工作区分组、聊天绑定文件夹、跨会话的系统提示/路径权限或按项目组织。当时左侧只有扁平的历史会话列表，状态里也没有 `workspaces` 字段。以上是 v0.0.2 阶段的历史状态；**v0.0.3 已加入分级工作区与首次选择，见第 10 节**。
 
 ## 9. v0.0.2：版本回退到 0.0.x、GitHub 仓库与双端原生壳
 
@@ -257,3 +257,55 @@ python -m compileall tlh_strata             → OK
 
 - Windows：网页后端 v0.0.2 `127.0.0.1:8097` 正常；Strata 0.1.84 `127.0.0.1:8091` 仍连接（32K），网页和原生壳共用。原生 Windows 窗口已实际打开过；`TLH-strata.exe` 留在 `shell/windows/`（忽略，不入库）。
 - Linux：验证用 WSL 后端/窗口已停止并清理测试数据；WSL 系统 apt 包保留以支持以后复测/使用 Linux 壳；WSL 里没有安装 Strata 模型。
+
+## 10. v0.0.3：按 TLH 加分级工作区结构与首次使用选取
+
+### 10.1 对照 TLH 的设计与范围
+
+- 参考了 TLH 的 `web/assets/chat/workspaces.js`（总工作区 / 工作区目录 / askRoot / applyRoot / createDefaultWorkspace / createWorkspace / legacy）、`render-sidebar.js`（工作区列表、切换、新建/重命名/删除、当前工作区作用域）、`state.js`（wsNameText / 默认哨兵 / 初次 normalize）、`dialogs.js` 的 `pickFolder` 与 `panel/core/panelfs.py` 的只读目录浏览/安全子目录规则。
+- TLH-strata 沿用 **总工作区 → 工作区 → 对话** 三级关系、首次必须先看到选总工作区向导（可「稍后设置」/TLH 的「退出」）、自动建「默认工作区」、根下子目录命名清理与去重、重命名只改显示名、以及 legacy 旧路径语义。
+- 适配而非照搬：TLH 的会话/工作区是整棵 UI state 由前端保存，还带工具权限、目录清单、模型池等；TLH-strata 继续用自己的服务端权威原子 JSON。文件系统工具、权限、把目录清单注入模型、工具沙箱、自动迁移勾选流程**没有**移植（见边界）。工作区目前只分组对话与组织文件夹。
+- 改动文件：新增 `tlh_strata/workspaces.py`；扩展 `tlh_strata/store.py`（v2 schema/工作区方法）、`tlh_strata/app.py`（state/API/chat workspace_id）；前端 `web/index.html`、`web/assets/app.js`、`web/assets/app.css`；测试 `tests/test_workspaces.py`；文档和 screenshots。版本代码统一到 **0.0.3**（`tlh_strata.__init__`、Windows `Program.cs`/manifest、Linux shell `VERSION`、页面关于、测试断言），仍是 `0.0.x`，无 tag/Release。
+
+### 10.2 数据模型、兼容迁移与边界
+
+- `data/conversations.json` 升级为 `version: 2`，顶层：`root_workspace`（字符串，唯一根）、`workspaces`（数组：`id,name,folder,created`；API 输出再算 `legacy` 与 `conversation_count`）、`conversations`（每条新加 `workspace_id`）。仍原子写临时文件 + `os.replace`，旧消息原样保留。
+- v1 文件载入为「未归入」会话（内存 `workspace_id=""`，不主动写盘）。首次 `POST /api/workspaces/root` 成功后创建根目录与 `<root>/默认工作区`，旧会话**原地**归到该工作区 id，随后原子保存 v2。未选前刷新仍提醒，旧会话不丢不删；真实用户数据由用户自己选择，不替用户预设根路径。选盘符根/文件系统根、相对路径、已有文件会被拒绝；根若不存在则 `mkdir(parents=True)`。
+- 目录名清洗 `[\\/:*?"<>|]` 和控制字符为 `_`，压空白、去首尾点空格，空名回退，最长 80，Windows 保留名前置 `_`。在总工作区下创建不冲突的目录（已存在名称大小写不敏感，冲突加 `-2` 等）。显示名最多 40 字符，保留原文。重命名只改 `name`。新建工作区必须在已设置 root 后，成功才写 metadata。
+- 删除工作区：拒绝删最后一个；拒绝删有正在 SSE 生成会话的工作区（`WorkspaceBusy`→HTTP 409）；否则移除该工作区和服务端会话记录，**不删除磁盘文件夹**。App 当前 active 在内存态，后端不依赖它；前端删 active 后回落到其他工作区。
+- 修改 root 只更新 `root_workspace`，不搬任何目录、不重写已有 folder；API 动态算 `legacy = folder 不在 root 下`。若无工作区则创建默认；已有工作区不重复。新建工作区总在当前 root 下（非 legacy）。TLH 的自动迁移（勾选 move）在本版刻意未做，仅保留 legacy；不会删除/移动用户已有文件。
+- `POST /api/chat`：若不带 `conversation_id`，按请求 `workspace_id` 创建会话并归该组（缺少/空则第一个工作区；无工作区时允许未归入，保证「稍后设置」仍可用）；坏 id 返回 400。已有会话照常 id 全局唯一，属于哪个工作区由存储字段决定。校验消息/健康在创建前，失败不会留下空会话。
+- 目录浏览 `GET /api/fs?path=`：只读、仅返回 `dir:true` 的子目录（不暴露文件名/大小/内容）；空路径返回 Windows 盘符根/E:\ 类或 POSIX `/` 与 home；拒绝相对路径、缺失路径、文件、不可读目录。UI 只能选择当前有效目录；输入不存在的新绝对路径由提交 root 时创建。安全边界仍是本机可信用户 loopback 服务，不是面向公网的多用户权限系统。
+
+### 10.3 界面与交互
+
+- 侧栏：总工作区卡片（路径省略可悬停；未设置为虚线强调，点击弹首次向导或设置）→ 工作区列表（名称、N 个对话、旧路径 badge、重命名/删除行内按钮、当前 active 高亮）→ 分隔线 → 当前工作区会话计数/列表。顶部原会话标题下方副标题显示 `当前工作区名 · 轮数 · 模型`。无工作区时显示「尚未设置工作区」。
+- 首次向导：居中 570×557（1600×1000 截图）、遮罩使背景模糊，标题「先选一个总工作区」，展示三级示意、输入框、浏览…、说明、稍后设置、使用这个目录、错误区。键盘：Enter 提交、Esc 等同稍后设置；浏览弹窗打开时 Esc 只关浏览。稍后设置后应用可用（旧 v1 会话按未归入显示），可点侧栏卡片重新打开；下次进入仍提醒直到选定。选择中按钮禁用防重复。
+- 文件夹选择弹窗：面包屑感路径输入 + 转到 + 根列表/子目录列表 + 上一级 + 取消/选择此文件夹；读取中/无目录/错误状态；只读。主输入框也可直接输入尚不存在的新绝对路径（提交才 mkdir），说明文案明确不会移动/删除已有文件。
+- 工作区管理：`+` 用 prompt 输入名称（默认「工作区 N」）；新建后自动成为 active 并显示空欢迎页，真实创建子目录；重命名 prompt 只改显示名且当前副标题立即更新；删除 confirm 明确「磁盘上的文件夹会保留，只删除应用里的工作区记录和对话」；至少保留一个由后端+前端双重拦截；流式回答时阻止切换/新建/删除工作区，避免跨组中途状态错位。
+- 设置弹窗：上半「总工作区」路径输入 + 浏览… + 保存总工作区；有旧路径时显示黄色提示列出数量/名称（最多列前三个），保存后显示「已保存 / 已创建默认工作区」。下半原「我的资料」名字/头像不变、独立保存按钮（保存资料不碰根，保存根不碰资料）。改根且已有工作区时 confirm 明确不搬目录。初始空 root 也可从设置补选。
+- 主题沿用变量，浅/深色均可；小屏沿用原侧栏抽屉断点，弹窗有移动端 padding/宽度适配规则。无外部依赖/CDN。
+
+### 10.4 自动化与真实验证（v0.0.3）
+
+- `python -m unittest discover -s tests -v`：**27/27 OK**（原 16 + 新增 11）。新增 `tests/test_workspaces.py`：
+  - helper：安全目录名、保留名、根路径绝对/非根/文件拒绝、`is_under_root` 组件边界、只读浏览只返目录/排序/缺失报错。
+  - store：v1 fixture 选根后创建唯一默认目录并完整归入 2 条旧会话（消息内容/id保留）、写盘/重载/重复选根幂等；新建安全目录+去重（含冲突名）、改名不改 folder、按 workspace 过滤与错误目标拒绝；删除只清记录保留目录、其他组不受影响、最后一个拒绝；改根保留旧目录并标 legacy、新建在当前根；均在 `tempfile.TemporaryDirectory` 隔离，不碰真实用户数据。
+  - App/HTTP：onboarding 状态、root/new/rename/delete API、active 流式删除拒绝、真实 `make_server` 的 `/api/state`、`/api/fs`、`/api/workspaces/*`、`/` HTML 包含向导/文件夹/设置节点。
+- `node --check web/assets/app.js` 通过；HTML 共 98 个 id 无重复，JS `$("...")` 引用无缺失。`python -m py_compile` app/store/workspaces 通过。
+- **真实浏览器 UI 端到端**（Edge headless CDP，1600×1000；测试服务 `127.0.0.1:8098`，隔离数据 `.cache/ws-ui-data`，临时根 `.cache/ws-test-root*`；结果 `.cache/ws-ui-result.json`，截图已复制到 docs）：**38 项检查全部通过，0 未捕获 JS 异常**。覆盖：
+  1. 初次打开 onboarding 自动出现（aria-hidden=false、自动聚焦输入、居中/视口内/无横向溢出），背景仍有 3 条 v1 旧会话；「稍后设置」关闭不改状态，点侧栏总工作区卡片重开。
+  2. 浏览…打开 root 列表（C:\ D:\ E:\），输入真实 `.cache` 路径转到后列出全部子文件夹（含 ws-ui-data、无文件）；取消回到向导。
+  3. 提交隔离根后自动创建 `默认工作区` 实际目录；三条旧会话完好归入该 id、unfiled=0、onboarding=false；侧栏 active/路径/计数正确、标题副标题显示默认工作区。
+  4. `+` 新建「研究笔记」：真实 mkdir、切 active、列表空且显示欢迎；改名「论文研究」：显示与副标题更新、folder 不变；同名再新建得到独立的「论文研究」目录（因旧目录仍是 研究笔记，无冲突）；删除 active 回落到其他工作区且**磁盘目录仍在**、会话计数准确。
+  5. 切换「论文研究」后发送真实短句「请只回复：工作区连接正常」给本机真实 Strata Qwen4。**3.161 s 完成**，回复「工作区连接正常」，finish_reason=stop；新会话 id `624420ea9fa54c8d` 的 workspace_id 为论文研究 id、只出现在该组（默认组仍 3、该组 1），UI 显示回复且无异常。该会话只在隔离测试数据中，已随 fixture 删除，不属于真实用户数据。
+  6. 打开设置：根输入等于持久化 root、legacy 提示隐藏、含「总工作区」和「我的资料」、759px 高居中无滚动；截图 workspace-settings.png。
+  7. 设置根改到 `.cache/ws-test-root-2`：两个旧组均保留 folder、API legacy=true、侧栏 2 个旧路径 badge、设置警告含 2；关闭设置后新建「新根项目」落在新 root 下且 legacy=false；删除它后重新设置回原 root，两组 legacy 恢复 false、警告消失。
+  8. 全页 reload 不再出现 onboarding；root、两工作区、active「论文研究」、其 1 条会话和至少 2 条消息、副标题与 localStorage 选择全部恢复。
+- 截图（1600×1000，均隔离测试数据，不包含真实用户会话）：`docs/screenshots/workspace-onboarding.png`、`workspace-folder-picker.png`、`workspace-hierarchy.png`（真实 Qwen4 短答，两个工作区/计数/旧会话归组）、`workspace-settings.png`。原始结果 `.cache/ws-ui-result.json`（含真实回复、耗时、38 项名称）；测试服务/Edge profile/fixture 已在结束后清理。
+
+### 10.5 本机真实数据与更新后的运行状态
+
+- 代码升级后重启真实 `127.0.0.1:8097` 后端为 **v0.0.3**；真实 `data\conversations.json` 仍是原有 3 条用户会话，**未替用户选择根目录、未写 workspace_id**，`/api/state` 显示 `onboarding_required=true`、`root_workspace=""`、`workspaces=[]`、`unfiled_conversations=3`。这是有意行为：用户第一次打开新版本时亲自在向导里选总工作区，后端才创建默认目录并把 3 条旧会话原样归入。不得为了测试把真实数据选到一个随便的目录。
+- 原生 Windows 壳重新编译为 0.0.3 并打开后同样显示新的首次向导；Linux 壳的版本常量/单测同步到 0.0.3（Linux GUI 上一轮已实测；本轮为纯后端/浏览器功能，不重复声称 Linux 推理）。
+- GitHub 以普通 `main` 提交推送本轮改动；依然 **0 个 tag、0 个 Release**，所有 TLH-strata 自身版本为 0.0.x（当前 0.0.3）。

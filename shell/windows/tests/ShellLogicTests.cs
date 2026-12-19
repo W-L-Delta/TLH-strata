@@ -17,12 +17,12 @@ internal static class ShellLogicTests
     private static int Main()
     {
         Dictionary<string, object> state = MiniJson.ParseObject(
-            "{\"app\":{\"name\":\"TLH-strata\",\"version\":\"0.0.2\"},\"strata\":{\"connected\":false,\"busy\":true},\"text\":\"a \\\"quoted\\\" value\"}");
+            "{\"app\":{\"name\":\"TLH-strata\",\"version\":\"0.0.3\"},\"strata\":{\"connected\":false,\"busy\":true},\"text\":\"a \\\"quoted\\\" value\"}");
         Check(state != null, "parses top-level object");
         Dictionary<string, object> app = state["app"] as Dictionary<string, object>;
         Dictionary<string, object> strata = state["strata"] as Dictionary<string, object>;
         Check(app != null && MiniJson.Str(app, "name") == "TLH-strata", "nested app.name");
-        Check(app != null && MiniJson.Str(app, "version") == "0.0.2", "nested app.version");
+        Check(app != null && MiniJson.Str(app, "version") == "0.0.3", "nested app.version");
         Check(strata != null && MiniJson.Bool(strata, "connected") == false, "nested bool false");
         Check(strata != null && MiniJson.Bool(strata, "busy") == true, "nested bool true");
         Check(MiniJson.Str(state, "text") == "a \"quoted\" value", "escaped quotes survive");

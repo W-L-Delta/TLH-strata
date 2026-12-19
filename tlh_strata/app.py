@@ -28,6 +28,7 @@ from . import __version__
 from .config import APP_ROOT, WEB_DIR, Config
 from .store import ConversationStore
 from .strata import StrataError, StrataManager
+from .workspaces import WorkspaceBusy, WorkspaceError, list_filesystem
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8097
@@ -60,9 +61,19 @@ class App:
     # --------------------------------------------------------------- API state
     def state(self) -> dict[str, Any]:
         cfg = self.config.get()
+        workspaces = self.store.list_workspaces()
+        root_workspace = self.store.root_workspace
+        conversations = self.store.list_summaries()
         return {
             "ok": True,
             "app": {"name": "TLH-strata", "version": __version__},
+            # Hierarchy: total workspace -> workspaces -> conversations.  A v1
+            # conversation awaits attachment with workspace_id == "" until the
+            # first-use chooser selects a total workspace.
+            "root_workspace": root_workspace,
+            "workspaces": workspaces,
+            "onboarding_required": not bool(root_workspace and workspaces),
+            "unfiled_conversations": sum(1 for c in conversations if not c.get("workspace_id")),
             "chat": cfg.get("chat") or {},
             "profile": {"name": "", "avatar": "", **((cfg.get("profile") or {}))},
             "runtime": {k: (cfg.get("strata") or {}).get(k) for k in ("context", "model", "family", "data_dir")},
@@ -70,8 +81,31 @@ class App:
             "effort_choices": list(EFFORT_CHOICES),
             "ui": cfg.get("ui") or {},
             "strata": self.strata.status(),
-            "conversations": self.store.list_summaries(),
+            "conversations": conversations,
         }
+
+    def set_root_workspace(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        result = self.store.set_root_workspace(payload.get("path"))
+        result["ok"] = True
+        result["state"] = self.state()
+        return result
+
+    def create_workspace(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        workspace = self.store.create_workspace(payload.get("name"))
+        return {"ok": True, "workspace": workspace, "state": self.state()}
+
+    def rename_workspace(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        workspace = self.store.rename_workspace(str(payload.get("id") or ""), payload.get("name"))
+        if workspace is None:
+            raise WorkspaceError("工作区不存在")
+        return {"ok": True, "workspace": workspace, "state": self.state()}
+
+    def delete_workspace(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        ws_id = str(payload.get("id") or "")
+        if any(self._is_active(cid) for cid in self.store.workspace_conversation_ids(ws_id)):
+            raise WorkspaceBusy("该工作区有会话正在生成，请先停止")
+        removed = self.store.delete_workspace(ws_id)
+        return {"ok": True, "removed_conversations": removed, "state": self.state()}
 
     def update_profile(self, payload: Mapping[str, Any]) -> dict[str, Any]:
         """Display-only name/avatar for the user's own bubbles.
@@ -344,6 +378,16 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/state":
                 self._json(200, self.app.state())
                 return
+            if path == "/api/fs":
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                raw_path = (query.get("path") or [""])[0]
+                try:
+                    listing = list_filesystem(raw_path)
+                except WorkspaceError as exc:
+                    self._json(400, {"ok": False, "error": str(exc)})
+                    return
+                self._json(200, {"ok": True, **listing})
+                return
             if path.startswith("/api/conversations/"):
                 conv_id = path[len("/api/conversations/"):].strip("/")
                 conv = self.app.store.get(conv_id)
@@ -410,8 +454,21 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/chat":
                 self._chat(body)
+            elif path == "/api/workspaces/root":
+                self._workspaces_action(self.app.set_root_workspace, body)
+            elif path == "/api/workspaces/new":
+                self._workspaces_action(self.app.create_workspace, body)
+            elif path == "/api/workspaces/rename":
+                self._workspaces_action(self.app.rename_workspace, body)
+            elif path == "/api/workspaces/delete":
+                self._workspaces_action(self.app.delete_workspace, body)
             elif path == "/api/conversations/new":
-                self._json(200, {"ok": True, "conversation": self.app.store.create()})
+                try:
+                    conv = self.app.store.create(workspace_id=body.get("workspace_id"))
+                except WorkspaceError as exc:
+                    self._json(400, {"ok": False, "error": str(exc)})
+                    return
+                self._json(200, {"ok": True, "conversation": conv})
             elif path == "/api/conversations/rename":
                 conv = self.app.store.rename(str(body.get("id") or ""), str(body.get("title") or ""))
                 self._json(200, {"ok": True, "conversation": conv} if conv else {"ok": False, "error": "标题为空或会话不存在"})
@@ -464,6 +521,18 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+    def _workspaces_action(self, action, body: Mapping[str, Any]) -> None:
+        """Run one workspace operation and map expected failures to 4xx JSON."""
+        try:
+            result = action(body)
+        except WorkspaceBusy as exc:
+            self._json(409, {"ok": False, "error": str(exc)})
+            return
+        except (WorkspaceError, OSError) as exc:
+            self._json(400, {"ok": False, "error": str(exc)})
+            return
+        self._json(200, result)
+
     def _strata_start(self, *, restart: bool) -> None:
         health = self.app.strata.health(timeout=1.0)
         if health and not restart:
@@ -483,14 +552,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _chat(self, body: Mapping[str, Any]) -> None:
         conv_id = str(body.get("conversation_id") or "").strip()
+        conv = None
         if conv_id:
             conv = self.app.store.get(conv_id)
             if conv is None:
                 self._json(404, {"ok": False, "error": "会话不存在，请新建会话"})
                 return
-        else:
-            conv = self.app.store.create()
-            conv_id = conv["id"]
         text = str(body.get("message") or "")
         if not text.strip():
             self._json(400, {"ok": False, "error": "消息不能为空"})
@@ -501,6 +568,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self.app.strata.health(timeout=1.2):
             self._json(503, {"ok": False, "error": "Strata 尚未就绪，请先在控制台启动引擎。"})
             return
+        if not conv_id:
+            try:
+                conv = self.app.store.create(workspace_id=body.get("workspace_id"))
+            except WorkspaceError as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            conv_id = conv["id"]
         if not self.app._claim(conv_id):
             self._json(409, {"ok": False, "error": "这个会话正在生成，请等待完成或先停止。"})
             return

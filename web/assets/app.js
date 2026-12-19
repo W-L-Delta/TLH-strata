@@ -4,6 +4,7 @@
 
   const $ = (id) => document.getElementById(id);
   const ACTIVE_KEY = "tlh-strata-active";
+  const WORKSPACE_KEY = "tlh-strata-workspace";
   const THEME_KEY = "tlh-strata-theme";
   const EFFORT_LABELS = { "": "默认", none: "关闭", low: "低", high: "高", xhigh: "超高" };
   const S = {
@@ -27,6 +28,13 @@
     wasConnected: false,
     polling: false,
     toastSeq: 0,
+    activeWsId: null,
+    onboardingOpen: false,
+    onboardingSaving: false,
+    rootSaving: false,
+    pickerOpen: false,
+    pickerPath: "",
+    pickerResolve: null,
   };
 
   // --------------------------------------------------------------- utilities
@@ -135,6 +143,40 @@
   }
   function profileAvatar() {
     return String(profileOf().avatar || "") || DEFAULT_USER_AVATAR;
+  }
+
+  // -------------------------------------------- workspace hierarchy (TLH-style)
+  // 总工作区（root_workspace）→ 工作区（workspaces[]）→ 会话（workspace_id）。
+  // 会话仍保存在 data/conversations.json；工作区文件夹只负责目录层级。
+  function rootWorkspace() {
+    return String((S.state && S.state.root_workspace) || "").trim();
+  }
+  function workspaceList() {
+    return Array.isArray(S.state && S.state.workspaces) ? S.state.workspaces : [];
+  }
+  function activeWorkspace() {
+    return workspaceList().find((w) => w.id === S.activeWsId) || null;
+  }
+  function storeActiveWorkspace(id) {
+    S.activeWsId = id || "";
+    try {
+      if (S.activeWsId) localStorage.setItem(WORKSPACE_KEY, S.activeWsId);
+      else localStorage.removeItem(WORKSPACE_KEY);
+    } catch (e) { /* ignore */ }
+  }
+  function syncWorkspaceSelection(data, preferredId) {
+    const list = Array.isArray(data && data.workspaces) ? data.workspaces : [];
+    let wanted = preferredId || S.activeWsId;
+    if (!list.some((w) => w.id === wanted)) {
+      try { wanted = localStorage.getItem(WORKSPACE_KEY); } catch (e) { wanted = ""; }
+    }
+    if (!list.some((w) => w.id === wanted)) wanted = list.length ? list[0].id : "";
+    storeActiveWorkspace(wanted);
+    return wanted;
+  }
+  function workspaceConversations() {
+    const key = S.activeWsId || "";
+    return ((S.state && S.state.conversations) || []).filter((c) => (c.workspace_id || "") === key);
   }
 
   // -------------------------------------------------------- markdown renderer
@@ -375,15 +417,37 @@
 
   // ---------------------------------------------------------- sidebar / state
   function renderSidebar(force) {
-    const convs = (S.state && S.state.conversations) || [];
-    const sig = convs.map((c) => [c.id, c.title, c.updated, c.message_count, c.preview].join("\u0001")).join("\u0002");
+    const wsList = workspaceList();
+    const root = rootWorkspace();
+    const convs = workspaceConversations();
+    const sig = JSON.stringify([
+      root, S.activeWsId,
+      wsList.map((w) => [w.id, w.name, w.folder, !!w.legacy, w.conversation_count]),
+      convs.map((c) => [c.id, c.title, c.updated, c.message_count, c.preview, c.workspace_id]),
+    ]);
     $("convCount").textContent = String(convs.length);
     $("convEmpty").hidden = convs.length > 0;
     if (!force && sig === S.convSig) return;
     S.convSig = sig;
+    const iconFolder = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l1.8 2.2h7.2A1.5 1.5 0 0 1 19 9.7v7.8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z"/></svg>';
     const iconChat = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15a3 3 0 0 1-3 3H9l-4 3V6a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3Z"/></svg>';
     const iconRename = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 4.2-1 10.4-10.4a2 2 0 0 0-2.8-2.8L5.4 16.2 4 20Z"/><path d="m13.8 7.8 2.8 2.8"/></svg>';
     const iconDelete = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5"/></svg>';
+
+    $("rootWorkspacePath").textContent = root || "未设置 · 点击选择";
+    $("rootWorkspaceBtn").classList.toggle("unset", !root);
+    $("rootWorkspaceBtn").title = root ? "总工作区：" + root + " · 点击在设置中更改" : "点击选择总工作区";
+    $("wsList").innerHTML = wsList.map((w) =>
+      '<div class="ws-item' + (w.id === S.activeWsId ? " active" : "") + '" data-ws-id="' + esc(w.id) + '" role="button" tabindex="0" title="' + esc(w.folder || w.name) + '">' +
+        '<span class="ws-glyph">' + iconFolder + "</span>" +
+        '<span class="ws-copy"><b>' + esc(w.name || "工作区") + "</b><small>" +
+          (w.legacy ? '<span class="ws-legacy">旧路径</span>' : "") + esc(String(w.conversation_count || 0)) + " 个对话</small></span>" +
+        '<span class="ws-actions">' +
+          '<button class="ws-action" type="button" data-ws-act="rename" data-ws-id="' + esc(w.id) + '" title="重命名工作区" aria-label="重命名工作区">' + iconRename + "</button>" +
+          '<button class="ws-action danger" type="button" data-ws-act="delete" data-ws-id="' + esc(w.id) + '" title="删除工作区" aria-label="删除工作区">' + iconDelete + "</button>" +
+        "</span></div>"
+    ).join("");
+    $("wsEmpty").hidden = wsList.length > 0;
     $("convList").innerHTML = convs.map((c) =>
       '<div class="conv-item' + (c.id === S.activeId ? " active" : "") + '" data-id="' + esc(c.id) + '" role="button" tabindex="0" title="' + esc(c.title) + '">' +
         '<span class="conv-glyph">' + iconChat + "</span>" +
@@ -401,7 +465,8 @@
     const runtime = (S.state && S.state.runtime) || {};
     const st = (S.state && S.state.strata) || {};
     const count = conv && conv.messages ? conv.messages.filter((m) => m.role === "user").length : 0;
-    $("convSub").textContent = (conv ? (count ? count + " 轮对话 · " : "") : "") + prettyModel({ ...st, model: runtime.model, family: runtime.family });
+    const ws = activeWorkspace();
+    $("convSub").textContent = (ws ? ws.name + " · " : "") + (conv ? (count ? count + " 轮对话 · " : "") : "") + prettyModel({ ...st, model: runtime.model, family: runtime.family });
   }
 
   function showWelcome() {
@@ -712,12 +777,13 @@
       const prev = S.state && S.state.strata ? S.state.strata : {};
       const wasBusy = !!prev.busy;
       S.state = data;
+      syncWorkspaceSelection(data, S.activeWsId);
       S.wasConnected = !!prev.connected;
       renderSidebar(false);
       updateStatusUI();
-      if (S.activeId && !(data.conversations || []).some((c) => c.id === S.activeId) && !S.streaming) {
-        showWelcome();
-      }
+      const activeSummary = (data.conversations || []).find((c) => c.id === S.activeId);
+      const activeStillVisible = activeSummary && (activeSummary.workspace_id || "") === (S.activeWsId || "");
+      if (S.activeId && !activeStillVisible && !S.streaming) showWelcome();
       if (opts.populate) populateConsole(false);
       if (wasBusy && !data.strata.busy) {
         if (data.strata.connected) toast("Strata 已就绪", "ok");
@@ -737,6 +803,8 @@
     if (S.streaming && !opts.force) { toast("正在生成回答，请先停止再切换会话"); return false; }
     try {
       const data = await fetchJSON("/api/conversations/" + encodeURIComponent(id));
+      const convWs = data.conversation.workspace_id || "";
+      if (workspaceList().some((w) => w.id === convWs)) storeActiveWorkspace(convWs);
       S.activeId = data.conversation.id;
       S.active = data.conversation;
       try { localStorage.setItem(ACTIVE_KEY, S.activeId); } catch (e) { /* ignore */ }
@@ -758,14 +826,16 @@
     try {
       const data = await fetchJSON("/api/state");
       S.state = data;
+      syncWorkspaceSelection(data);
       renderSidebar(true);
       populateConsole(true);
       updateStatusUI();
+      if (data.onboarding_required) openOnboarding();
       let wanted = null;
       try { wanted = localStorage.getItem(ACTIVE_KEY); } catch (e) { wanted = null; }
-      const ids = new Set((data.conversations || []).map((c) => c.id));
-      if (wanted && ids.has(wanted)) await loadConversation(wanted, { initial: true });
-      else if ((data.conversations || []).length) await loadConversation(data.conversations[0].id, { initial: true });
+      const visible = workspaceConversations();
+      if (wanted && visible.some((c) => c.id === wanted)) await loadConversation(wanted, { initial: true });
+      else if (visible.length) await loadConversation(visible[0].id, { initial: true });
       else showWelcome();
     } catch (e) {
       toast("无法连接本地后端：" + e.message, "error");
@@ -783,7 +853,11 @@
         try { localStorage.setItem(ACTIVE_KEY, ev.conversation_id); } catch (e) { /* ignore */ }
       }
       if (ev.assistant_id) S.streamMsgId = ev.assistant_id;
-      if (ev.conversation) S.active = ev.conversation;
+      if (ev.conversation) {
+        S.active = ev.conversation;
+        const convWs = ev.conversation.workspace_id || "";
+        if (workspaceList().some((w) => w.id === convWs)) storeActiveWorkspace(convWs);
+      }
       $("welcome").hidden = true;
       $("messages").hidden = false;
       renderHeader();
@@ -837,7 +911,7 @@
     if (override == null) { input.value = ""; resizeInput(); }
     const previousActive = S.active;
     const previousId = S.activeId;
-    if (!S.active) S.active = { id: "", title: "新会话", created: Date.now() / 1000, updated: Date.now() / 1000, messages: [] };
+    if (!S.active) S.active = { id: "", title: "新会话", created: Date.now() / 1000, updated: Date.now() / 1000, messages: [], workspace_id: S.activeWsId || "" };
     const now = Date.now() / 1000;
     const tempUserId = "local-user-" + now;
     const tempAssistantId = "local-assistant-" + now;
@@ -859,7 +933,7 @@
     try {
       const response = await fetch("/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversation_id: previousId || null, message: text }),
+        body: JSON.stringify({ conversation_id: previousId || null, workspace_id: S.activeWsId || "", message: text }),
         signal: abort.signal,
       });
       if (!response.ok) {
@@ -969,6 +1043,248 @@
     } catch (e) { toast(e.message || "删除失败", "error"); }
   }
 
+  // --------------------------------------------------------- workspace actions
+  async function switchWorkspace(id) {
+    if (!workspaceList().some((w) => w.id === id)) return;
+    if (S.streaming) { toast("正在生成回答，请先停止再切换工作区"); return; }
+    if (id === S.activeWsId) { closeMobileSidebar(); return; }
+    storeActiveWorkspace(id);
+    S.convSig = "";
+    renderSidebar(true);
+    closeMobileSidebar();
+    const convs = workspaceConversations();
+    if (convs.length) await loadConversation(convs[0].id);
+    else showWelcome();
+    $("input").focus();
+  }
+
+  async function createWorkspaceFlow() {
+    if (S.streaming) { toast("正在生成回答，请先停止再新建工作区"); return; }
+    if (!rootWorkspace()) { openOnboarding(); return; }
+    const suggestion = "工作区 " + (workspaceList().length + 1);
+    const raw = window.prompt("新建工作区\n\n会在总工作区下创建同名子文件夹。", suggestion);
+    if (raw == null) return;
+    const name = raw.trim();
+    if (!name) { toast("工作区名称不能为空", "error"); return; }
+    try {
+      const data = await postJSON("/api/workspaces/new", { name });
+      S.state = data.state;
+      storeActiveWorkspace(data.workspace.id);
+      S.activeId = null;
+      S.active = null;
+      try { localStorage.removeItem(ACTIVE_KEY); } catch (e) { /* ignore */ }
+      renderSidebar(true);
+      updateStatusUI();
+      showWelcome();
+      toast("已创建工作区「" + data.workspace.name + "」", "ok");
+    } catch (e) { toast(e.message || "创建工作区失败", "error"); }
+  }
+
+  async function renameWorkspace(id) {
+    const w = workspaceList().find((x) => x.id === id);
+    if (!w) return;
+    const raw = window.prompt("重命名工作区\n\n只改显示名，不改变文件夹路径。", w.name || "");
+    if (raw == null) return;
+    const name = raw.trim();
+    if (!name) { toast("工作区名称不能为空", "error"); return; }
+    if (name === w.name) return;
+    try {
+      const data = await postJSON("/api/workspaces/rename", { id, name });
+      S.state = data.state;
+      S.convSig = "";
+      renderSidebar(true);
+      renderHeader();
+      toast("工作区已重命名", "ok");
+    } catch (e) { toast(e.message || "重命名工作区失败", "error"); }
+  }
+
+  async function deleteWorkspace(id) {
+    const w = workspaceList().find((x) => x.id === id);
+    if (!w) return;
+    if (S.streaming) { toast("正在生成回答，请先停止再删除工作区"); return; }
+    if (workspaceList().length <= 1) { toast("至少保留一个工作区", "error"); return; }
+    const n = Number(w.conversation_count || 0);
+    if (!window.confirm("删除工作区「" + w.name + "」及其 " + n + " 个对话？\n\n磁盘上的文件夹会保留，只删除 TLH-strata 里的工作区记录和对话，此操作不可撤销。")) return;
+    try {
+      const wasActive = w.id === S.activeWsId;
+      const data = await postJSON("/api/workspaces/delete", { id });
+      S.state = data.state;
+      if (wasActive) {
+        S.activeId = null;
+        S.active = null;
+        try { localStorage.removeItem(ACTIVE_KEY); } catch (e) { /* ignore */ }
+      }
+      syncWorkspaceSelection(data.state, wasActive ? "" : S.activeWsId);
+      S.convSig = "";
+      renderSidebar(true);
+      updateStatusUI();
+      if (wasActive) {
+        const convs = workspaceConversations();
+        if (convs.length) await loadConversation(convs[0].id);
+        else showWelcome();
+      }
+      toast("工作区已删除；磁盘文件夹保留");
+    } catch (e) { toast(e.message || "删除工作区失败", "error"); }
+  }
+
+  // ------------------------------------------- first-use total workspace setup
+  function setOnboardingError(message) {
+    const box = $("onboardingError");
+    box.textContent = message || "";
+    box.hidden = !message;
+  }
+  function openOnboarding() {
+    S.onboardingOpen = true;
+    const input = $("onboardingRootPath");
+    if (!input.value.trim()) input.value = rootWorkspace();
+    setOnboardingError("");
+    $("onboardingMask").classList.add("open");
+    $("onboardingMask").setAttribute("aria-hidden", "false");
+    setTimeout(() => { if (S.onboardingOpen) { input.focus(); input.select(); } }, 120);
+  }
+  function hideOnboarding() {
+    S.onboardingOpen = false;
+    $("onboardingMask").classList.remove("open");
+    $("onboardingMask").setAttribute("aria-hidden", "true");
+  }
+  function dismissOnboarding() {
+    hideOnboarding();
+    toast("已稍后设置 · 可从侧栏「总工作区」或设置里补选");
+  }
+  async function chooseOnboardingRoot() {
+    if (S.onboardingSaving) return;
+    const input = $("onboardingRootPath");
+    const raw = input.value.trim();
+    if (!raw) { setOnboardingError("请先填写或选择总工作区文件夹"); input.focus(); return; }
+    const button = $("btnChooseRoot");
+    S.onboardingSaving = true;
+    button.disabled = true;
+    const oldText = button.textContent;
+    button.textContent = "正在准备…";
+    setOnboardingError("");
+    const keep = S.activeId;
+    try {
+      const data = await postJSON("/api/workspaces/root", { path: raw });
+      S.state = data.state;
+      const created = data.workspace && data.workspace.id;
+      syncWorkspaceSelection(data.state, created || S.activeWsId);
+      S.convSig = "";
+      renderSidebar(true);
+      updateStatusUI();
+      hideOnboarding();
+      input.value = data.state.root_workspace || raw;
+      const stillThere = keep && (data.state.conversations || []).some((c) => c.id === keep && (c.workspace_id || "") === (S.activeWsId || ""));
+      if (stillThere) await loadConversation(keep, { initial: true });
+      else {
+        const convs = workspaceConversations();
+        if (convs.length) await loadConversation(convs[0].id, { initial: true });
+        else showWelcome();
+      }
+      toast(created ? "已设置总工作区，并创建「默认工作区」" : "总工作区已设置", "ok");
+    } catch (e) {
+      setOnboardingError(e.message || "无法设置总工作区");
+    } finally {
+      S.onboardingSaving = false;
+      button.disabled = false;
+      button.textContent = oldText;
+    }
+  }
+
+  // ------------------------------------------------------- folder picker modal
+  const PICKER_FOLDER_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l1.8 2.2h7.2A1.5 1.5 0 0 1 19 9.7v7.8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z"/></svg>';
+  function pickerMessage(text, isError) {
+    const el = $("pickerMessage");
+    el.textContent = text;
+    el.style.color = isError ? "var(--red)" : "";
+  }
+  function pickerRows(rows) {
+    const list = $("pickerList");
+    list.innerHTML = "";
+    if (!rows.length) {
+      list.innerHTML = '<div class="picker-empty">（没有子文件夹）</div>';
+      return;
+    }
+    rows.forEach((row) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "picker-item";
+      item.title = row.path;
+      const icon = document.createElement("span");
+      icon.className = "picker-item-icon";
+      icon.innerHTML = row.parent ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>' : PICKER_FOLDER_ICON;
+      const name = document.createElement("span");
+      name.className = "picker-item-name";
+      name.textContent = row.label;
+      item.appendChild(icon);
+      item.appendChild(name);
+      item.addEventListener("click", () => loadPickerDir(row.path));
+      list.appendChild(item);
+    });
+  }
+  async function loadPickerDir(pathValue) {
+    if (!S.pickerOpen) return;
+    const seq = (S.pickerSeq || 0) + 1;
+    S.pickerSeq = seq;
+    S.pickerPath = "";
+    $("btnPickerChoose").disabled = true;
+    $("pickerList").innerHTML = '<div class="picker-empty">正在读取…</div>';
+    pickerMessage("只读浏览子文件夹；点文件夹进入，选中当前目录后点「选择此文件夹」。", false);
+    try {
+      const data = await fetchJSON("/api/fs?path=" + encodeURIComponent(pathValue || ""));
+      if (!S.pickerOpen || seq !== S.pickerSeq) return;
+      const cur = data.path || "";
+      S.pickerPath = cur;
+      $("pickerPath").value = cur || pathValue || "";
+      $("btnPickerChoose").disabled = !cur;
+      const rows = [];
+      if (!pathValue) {
+        (data.roots || []).forEach((p) => rows.push({ label: p, path: p }));
+      } else {
+        if (data.parent) rows.push({ label: "..（上一级）", path: data.parent, parent: true });
+        const sep = cur.startsWith("/") ? "/" : "\\";
+        const base = cur.replace(/[\\/]+$/, "");
+        (data.entries || []).forEach((e) => rows.push({ label: e.name + sep, path: base + sep + e.name }));
+      }
+      pickerRows(rows);
+    } catch (e) {
+      if (!S.pickerOpen || seq !== S.pickerSeq) return;
+      $("pickerList").innerHTML = '<div class="picker-empty error">无法读取这个目录</div>';
+      pickerMessage(e.message || "无法读取目录", true);
+      $("btnPickerChoose").disabled = true;
+    }
+  }
+  function openFolderPicker(start) {
+    if (S.pickerOpen && S.pickerResolve) { const old = S.pickerResolve; S.pickerResolve = null; old(null); }
+    return new Promise((resolve) => {
+      S.pickerOpen = true;
+      S.pickerResolve = resolve;
+      const initial = String(start || "").trim();
+      $("pickerPath").value = initial;
+      $("pickerMask").classList.add("open");
+      $("pickerMask").setAttribute("aria-hidden", "false");
+      loadPickerDir(initial);
+      setTimeout(() => { if (S.pickerOpen) $("pickerPath").focus(); }, 100);
+    });
+  }
+  function finishPicker(value) {
+    if (!S.pickerOpen) return;
+    S.pickerOpen = false;
+    $("pickerMask").classList.remove("open");
+    $("pickerMask").setAttribute("aria-hidden", "true");
+    const resolve = S.pickerResolve;
+    S.pickerResolve = null;
+    if (resolve) resolve(value || null);
+  }
+  async function browseRootInto(inputId) {
+    const picked = await openFolderPicker($(inputId).value.trim());
+    if (picked) {
+      $(inputId).value = picked;
+      if (inputId === "onboardingRootPath") setOnboardingError("");
+      if (inputId === "settingsRootPath") $("rootSaveNote").textContent = "目录已选 · 记得保存";
+      $(inputId).focus();
+    }
+  }
+
   // --------------------------------------------------------------- console UI
   function openConsole() {
     if (S.settingsOpen) closeSettings();
@@ -991,6 +1307,50 @@
   function closeMobileSidebar() { $("sidebar").classList.remove("open"); $("scrim").classList.remove("open"); }
 
   // -------------------------------------------------------- centred settings
+  function updateRootLegacyNote() {
+    const legacy = workspaceList().filter((w) => w.legacy);
+    const note = $("settingsLegacyNote");
+    note.hidden = !legacy.length;
+    if (legacy.length) {
+      const names = legacy.slice(0, 3).map((w) => "「" + w.name + "」").join("、") + (legacy.length > 3 ? " 等" : "");
+      note.textContent = "有 " + legacy.length + " 个工作区不在当前总工作区下：" + names + "。它们被标记为「旧路径」，仍可继续使用；新建工作区会放在当前总工作区下。";
+    }
+  }
+  async function saveRootFromSettings() {
+    if (S.rootSaving) return;
+    if (S.streaming) { toast("正在生成回答，请稍候再修改总工作区"); return; }
+    const raw = $("settingsRootPath").value.trim();
+    if (!raw) { toast("请先填写或选择总工作区", "error"); $("settingsRootPath").focus(); return; }
+    if (rootWorkspace() && workspaceList().length && raw !== rootWorkspace()) {
+      const okay = window.confirm("修改总工作区不会自动移动已有工作区。\n\n它们会保留在原路径并标记为「旧路径」，仍可继续使用；之后新建的工作区会放在新的总工作区下。\n\n继续保存？");
+      if (!okay) return;
+    }
+    const button = $("btnSaveRoot");
+    S.rootSaving = true;
+    button.disabled = true;
+    const oldText = button.textContent;
+    button.textContent = "正在保存…";
+    $("rootSaveNote").textContent = "";
+    try {
+      const data = await postJSON("/api/workspaces/root", { path: raw });
+      S.state = data.state;
+      syncWorkspaceSelection(data.state, (data.workspace && data.workspace.id) || S.activeWsId);
+      S.convSig = "";
+      renderSidebar(true);
+      updateStatusUI();
+      $("settingsRootPath").value = data.state.root_workspace || raw;
+      updateRootLegacyNote();
+      $("rootSaveNote").textContent = data.workspace ? "已保存，并创建了「默认工作区」" : "已保存";
+      toast(data.workspace ? "总工作区已保存，并创建「默认工作区」" : "总工作区已保存", "ok");
+    } catch (e) {
+      $("rootSaveNote").textContent = "";
+      toast(e.message || "保存总工作区失败", "error");
+    } finally {
+      S.rootSaving = false;
+      button.disabled = false;
+      button.textContent = oldText;
+    }
+  }
   function openSettings() {
     if (S.consoleOpen) closeConsole();
     closeEffortMenu();
@@ -999,6 +1359,9 @@
     $("settingsUserName").value = String(profile.name || "");
     $("settingsAvatarPreview").src = S.profileAvatarDraft || DEFAULT_USER_AVATAR;
     $("settingsSavedNote").textContent = "";
+    $("settingsRootPath").value = rootWorkspace();
+    $("rootSaveNote").textContent = "";
+    updateRootLegacyNote();
     $("settingsMask").classList.add("open");
     $("settingsMask").setAttribute("aria-hidden", "false");
     S.settingsOpen = true;
@@ -1158,6 +1521,37 @@
   // --------------------------------------------------------------- DOM events
   function bindEvents() {
     $("newChat").addEventListener("click", newChat);
+    $("newWorkspace").addEventListener("click", createWorkspaceFlow);
+    $("rootWorkspaceBtn").addEventListener("click", () => { if (rootWorkspace()) openSettings(); else openOnboarding(); });
+    $("wsList").addEventListener("click", (e) => {
+      const action = e.target.closest("[data-ws-act]");
+      if (action) {
+        e.stopPropagation();
+        if (action.dataset.wsAct === "rename") renameWorkspace(action.dataset.wsId);
+        else if (action.dataset.wsAct === "delete") deleteWorkspace(action.dataset.wsId);
+        return;
+      }
+      const item = e.target.closest(".ws-item");
+      if (item) switchWorkspace(item.dataset.wsId);
+    });
+    $("wsList").addEventListener("keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("ws-item")) {
+        e.preventDefault(); e.target.click();
+      }
+    });
+    $("btnOnboardingBrowse").addEventListener("click", () => browseRootInto("onboardingRootPath"));
+    $("btnChooseRoot").addEventListener("click", chooseOnboardingRoot);
+    $("btnRootLater").addEventListener("click", dismissOnboarding);
+    $("onboardingRootPath").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); chooseOnboardingRoot(); } });
+    $("btnSettingsBrowse").addEventListener("click", () => browseRootInto("settingsRootPath"));
+    $("btnSaveRoot").addEventListener("click", saveRootFromSettings);
+    $("settingsRootPath").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); saveRootFromSettings(); } });
+    $("btnPickerGo").addEventListener("click", () => loadPickerDir($("pickerPath").value.trim()));
+    $("pickerPath").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); loadPickerDir($("pickerPath").value.trim()); } });
+    $("btnPickerChoose").addEventListener("click", () => finishPicker(S.pickerPath));
+    $("btnPickerCancel").addEventListener("click", () => finishPicker(null));
+    $("closePicker").addEventListener("click", () => finishPicker(null));
+    $("pickerMask").addEventListener("click", (e) => { if (e.target === $("pickerMask")) finishPicker(null); });
     $("openSettings").addEventListener("click", openSettings);
     $("topConsole").addEventListener("click", openConsole);
     $("closeConsole").addEventListener("click", closeConsole);
@@ -1283,9 +1677,11 @@
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); newChat(); }
       if (e.key === "Escape") {
+        if (S.pickerOpen) { finishPicker(null); return; }
+        if (S.onboardingOpen) { if (!S.onboardingSaving) dismissOnboarding(); return; }
         if (!$("effortMenu").hidden) { closeEffortMenu(); return; }
         if (S.settingsOpen) { closeSettings(); return; }
-        if (S.consoleOpen) closeConsole();
+        if (S.consoleOpen) { closeConsole(); return; }
         closeMobileSidebar();
       }
     });

@@ -33,11 +33,29 @@
     </button>
 
     <div class="side-scroll">
+      <section class="workspace-nav" aria-label="工作区">
+        <div class="side-label workspace-label">
+          <span>工作区</span>
+          <button class="side-mini-add" id="newWorkspace" type="button" aria-label="新建工作区" title="新建工作区">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <button class="root-workspace" id="rootWorkspaceBtn" type="button" title="选择总工作区">
+          <span class="root-folder" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l1.8 2.2h7.2A1.5 1.5 0 0 1 19 9.7v7.8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z"/></svg>
+          </span>
+          <span class="root-copy"><small>总工作区</small><b id="rootWorkspacePath">未设置 · 点击选择</b></span>
+          <span class="root-chevron" aria-hidden="true">›</span>
+        </button>
+        <nav class="ws-list" id="wsList" aria-label="工作区列表"></nav>
+        <div class="ws-empty" id="wsEmpty">尚未设置工作区</div>
+      </section>
+      <div class="side-divider"></div>
       <div class="side-label"><span>最近对话</span><span class="count-badge" id="convCount">0</span></div>
       <nav class="conv-list" id="convList" aria-label="历史会话"></nav>
       <div class="conv-empty" id="convEmpty">
         <span class="conv-empty-mark">∿</span>
-        <span>还没有历史对话</span>
+        <span>这个工作区还没有对话</span>
       </div>
     </div>
 
@@ -277,7 +295,7 @@
       <section class="about-card">
         <div class="about-row"><span>推理引擎</span><b>Strata <span id="aboutVersion">0.2.34</span></b></div>
         <div class="about-row"><span>模型来源</span><b>由 Strata 官方包管理</b></div>
-        <div class="about-row"><span>本客户端</span><b>TLH-strata v0.0.2</b></div>
+        <div class="about-row"><span>本客户端</span><b>TLH-strata v0.0.3</b></div>
         <p>这里不是 llama.cpp 参数面板：没有 GPU 层数、KV 类型、线程、MoE 或自动精调。需要那些选项时，请回到 TLH 或 Strata 自己的界面。</p>
         <button class="link-btn" id="btnStopStrata" type="button">停止 Strata 引擎</button>
       </section>
@@ -290,13 +308,33 @@
         <div>
           <div class="settings-kicker">PREFERENCES</div>
           <h2 id="settingsTitle">设置</h2>
-          <p>你的显示资料只保存在这台电脑；这里暂时只放这一项。</p>
+          <p>总工作区决定文件夹放在哪里；显示资料只用于界面，都只保存在这台电脑。</p>
         </div>
         <button class="icon-btn" id="closeSettings" type="button" aria-label="关闭设置" title="关闭">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
       </header>
       <div class="settings-body">
+        <div class="settings-section-head">
+          <div class="profile-heading-title"><span class="profile-heading-mark"></span>总工作区</div>
+          <span class="profile-heading-tag">文件夹结构</span>
+        </div>
+        <p class="settings-section-note">总工作区 → 工作区 → 对话。每个工作区是总工作区下的一个子目录；会话内容仍保存在应用数据里，不写进这些文件夹。</p>
+        <div class="field">
+          <span class="field-label">总工作区路径 <small>root workspace</small></span>
+          <div class="settings-path-row">
+            <input id="settingsRootPath" type="text" maxlength="1024" placeholder="例如 D:\TLH-strata工作区 或 /home/me/TLH-strata工作区" autocomplete="off" spellcheck="false">
+            <button class="btn subtle" id="btnSettingsBrowse" type="button">浏览…</button>
+          </div>
+          <span class="field-hint">目录不存在时会自动创建。修改总工作区不会自动移动已有工作区；不在新总工作区下的会标为「旧路径」，仍可继续使用。</span>
+        </div>
+        <div class="settings-legacy-note" id="settingsLegacyNote" hidden></div>
+        <div class="group-actions settings-root-actions">
+          <button class="btn secondary" id="btnSaveRoot" type="button">保存总工作区</button>
+          <span class="saved-note" id="rootSaveNote"></span>
+        </div>
+        <div class="settings-divider"></div>
+
         <div class="profile-heading">
           <div class="profile-heading-title"><span class="profile-heading-mark"></span>我的资料</div>
           <span class="profile-heading-tag">仅界面显示</span>
@@ -327,6 +365,62 @@
         <span class="settings-saved" id="settingsSavedNote"></span>
         <button class="btn subtle" id="btnCancelSettings" type="button">取消</button>
         <button class="btn primary" id="btnSaveProfile" type="button">保存设置</button>
+      </footer>
+    </section>
+  </div>
+
+  <div class="onboarding-mask" id="onboardingMask" aria-hidden="true">
+    <section class="onboarding-dialog" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle" tabindex="-1">
+      <div class="onboarding-art" aria-hidden="true">
+        <span class="onboarding-orbit orbit-one"></span><span class="onboarding-orbit orbit-two"></span>
+        <span class="onboarding-folder">
+          <svg viewBox="0 0 48 48"><path d="M5 15a3 3 0 0 1 3-3h10l4 5h18a3 3 0 0 1 3 3v17a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z"/><path d="M14 27h20M14 33h13"/></svg>
+        </span>
+      </div>
+      <div class="onboarding-kicker">WELCOME · ONE SMALL SETUP</div>
+      <h2 id="onboardingTitle">先选一个总工作区</h2>
+      <p class="onboarding-lead">TLH-strata 用三级结构整理对话：<b>总工作区 → 工作区 → 会话</b>。<br>给所有工作区选一个安放的根目录，之后可以随时新建、切换和重命名。</p>
+      <div class="onboarding-tree" aria-hidden="true">
+        <span class="tree-node root"><i></i><b>总工作区</b><small>你即将选择的文件夹</small></span>
+        <span class="tree-connector"></span>
+        <span class="tree-node"><i></i><b>默认工作区</b><small>自动创建的第一个子目录</small></span>
+        <span class="tree-connector short"></span>
+        <span class="tree-node leaf"><i></i><b>对话</b><small>只保存在应用数据中</small></span>
+      </div>
+      <label class="onboarding-label" for="onboardingRootPath">总工作区位置</label>
+      <div class="onboarding-input-row">
+        <input id="onboardingRootPath" type="text" maxlength="1024" placeholder="例如 D:\TLH-strata工作区 或 /home/me/TLH-strata工作区" autocomplete="off" spellcheck="false">
+        <button class="btn subtle" id="btnOnboardingBrowse" type="button">浏览…</button>
+      </div>
+      <div class="onboarding-hint">选择一个已有文件夹，或输入一个还不存在的绝对路径。目录不存在时只会创建它和其中的「默认工作区」；不会移动或删除已有文件。</div>
+      <div class="onboarding-error" id="onboardingError" role="alert" hidden></div>
+      <div class="onboarding-actions">
+        <button class="btn subtle" id="btnRootLater" type="button">稍后设置</button>
+        <button class="btn primary" id="btnChooseRoot" type="button">使用这个目录</button>
+      </div>
+      <div class="onboarding-foot">稍后仍可从侧栏「总工作区」或设置里补选。</div>
+    </section>
+  </div>
+
+  <div class="picker-mask" id="pickerMask" aria-hidden="true">
+    <section class="picker-dialog" role="dialog" aria-modal="true" aria-labelledby="pickerTitle" tabindex="-1">
+      <header class="picker-head">
+        <div><div class="settings-kicker">FOLDER BROWSER</div><h2 id="pickerTitle">选择文件夹</h2></div>
+        <button class="icon-btn" id="closePicker" type="button" aria-label="关闭文件夹选择" title="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="picker-body">
+        <div class="picker-path-row">
+          <input id="pickerPath" type="text" placeholder="输入绝对路径，留空可浏览磁盘" autocomplete="off" spellcheck="false" aria-label="当前浏览目录">
+          <button class="btn subtle" id="btnPickerGo" type="button">转到</button>
+        </div>
+        <div class="picker-list" id="pickerList" aria-label="子文件夹"></div>
+        <div class="picker-message" id="pickerMessage">只读浏览子文件夹；点文件夹进入，选中当前目录后点「选择此文件夹」。</div>
+      </div>
+      <footer class="picker-foot">
+        <button class="btn subtle" id="btnPickerCancel" type="button">取消</button>
+        <button class="btn primary" id="btnPickerChoose" type="button" disabled>选择此文件夹</button>
       </footer>
     </section>
   </div>
