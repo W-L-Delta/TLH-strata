@@ -6,23 +6,16 @@
 #
 # Optional:
 #     --check-only   only inspect the environment / required offline files
-#     --skip-start   install + provision Strata, but do not open the app at the end
 #
-# What it does:
-#   1. checks/installs the GTK3 + WebKit2 GI bindings if they are missing;
-#   2. installs the official Strata Terminal from the local signed offline feed;
-#   3. copies TLH-strata to ~/TLH-strata (a real Linux filesystem);
-#   4. copies the existing Windows Strata models/packs (the tested Qwen4 UD-IQ4_XS)
-#      to ~/.local/share/strata/data;
-#   5. lets the Linux Strata validate the copied models, then provisions its
-#      Linux q4-lite engine from the local feed and starts Strata on 8091;
-#   6. installs the local app-menu entry and desktop shortcut, then opens the
-#      installed GTK app.
+# Scope: install the GTK/WebKit bindings if needed, the official Strata Terminal
+# from the local signed feed, a local copy of TLH-strata, and its desktop shortcut.
+# It deliberately does NOT copy, inspect, download, select or start models, and
+# does not start Strata. Model setup is left to the user.
 #
-# After it returns, the app, Strata, models, engines, data and shortcuts all live
-# on Linux storage. The WinD copy is only the installation source. A diagnostic
-# log is written locally and copied to D:/tlh-strata-install-last.log for the
-# developer to inspect; that diagnostic copy is not used by the installed app.
+# After it returns, installed code/Strata Terminal/data and shortcuts are on
+# Linux storage. WinD was only the installation source. A diagnostic log is
+# copied to D:/tlh-strata-install-last.log for the developer; the installed app
+# does not read that log.
 set -Eeuo pipefail
 umask 022
 
@@ -34,18 +27,15 @@ APP_DATA="${TLH_STRATA_APP_DATA:-$DATA_ROOT/tlh-strata}"
 STRATA_HOME="${STRATA_DATA_DIR:-$DATA_ROOT/strata}"
 WIN_ROOT="${TLH_STRATA_WIN_ROOT:-/home/w-l-delta/WinD}"
 PAYLOAD="${TLH_STRATA_PAYLOAD:-$WIN_ROOT/StrataLinux/release}"
-SOURCE_MODELS="${TLH_STRATA_MODEL_SOURCE:-$WIN_ROOT/Strata/data}"
-MODEL_DEST="$STRATA_HOME/data"
 LOG_LOCAL="${TLH_STRATA_INSTALL_LOG:-$HOME_DIR/tlh-strata-install-last.log}"
 LOG_WIN="${TLH_STRATA_WIN_LOG:-$WIN_ROOT/tlh-strata-install-last.log}"
 CHECK_ONLY=0
-SKIP_START=0
 FEED_PID=""
 
 for arg in "$@"; do
   case "$arg" in
     --check-only) CHECK_ONLY=1 ;;
-    --skip-start) SKIP_START=1 ;;
+    --skip-start) printf '%s\n' "--skip-start is no longer needed: the installer never starts the app or Strata." ;;
     -h|--help)
       awk 'NR > 1 && /^set -Eeuo pipefail$/ { exit } NR > 1 { print }' "$0"
       exit 0 ;;
@@ -97,14 +87,13 @@ on_exit() {
 }
 trap on_exit EXIT
 
-log "TLH-strata one-shot Linux installer"
+log "TLH-strata one-shot Linux installer (no model operations)"
 log "source repo: $SOURCE_REPO"
 log "requested install: $INSTALL_DIR"
 log "user=$(id -un) uid=$(id -u) home=$HOME_DIR"
 log "date=$(date -Is) kernel=$(uname -srm)"
 log "WIN_ROOT=$WIN_ROOT"
 log "PAYLOAD=$PAYLOAD"
-log "SOURCE_MODELS=$SOURCE_MODELS"
 log "DATA_ROOT=$DATA_ROOT"
 
 STEP="preflight"
@@ -116,7 +105,6 @@ if [ ! -d "$WIN_ROOT" ]; then
     if [ -d "$candidate/StrataLinux/release" ]; then
       WIN_ROOT="$candidate"
       PAYLOAD="${TLH_STRATA_PAYLOAD:-$WIN_ROOT/StrataLinux/release}"
-      SOURCE_MODELS="${TLH_STRATA_MODEL_SOURCE:-$WIN_ROOT/Strata/data}"
       LOG_WIN="${TLH_STRATA_WIN_LOG:-$WIN_ROOT/tlh-strata-install-last.log}"
       break
     fi
@@ -132,28 +120,21 @@ if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
   die "the Strata installer needs curl or wget; neither was found"
 fi
 
+# The signed offline Terminal installer needs its archive, manifest, feed and
+# signature. The two q4-lite archives stay in the mirror for the user's later
+# Strata setup; this installer does not inspect or start any model.
 REQUIRED_FILES=(
   install.sh
   install-manifest.txt
   strata-feed.json
   strata-feed.json.sig
   strata-control-0.1.84-linux-x86_64.tar.gz
-  strata-q4-lite-0.1.84-linux-x86_64-cuda-cuda12.tar.gz
-  strata-q4-lite-0.1.84-linux-x86_64-cuda-cuda13.tar.gz
 )
 for name in "${REQUIRED_FILES[@]}"; do
   [ -f "$PAYLOAD/$name" ] || die "missing offline Strata file: $PAYLOAD/$name"
 done
-for name in \
-  "$SOURCE_MODELS/models/qwen4-35b-a3b/trunk40-UD-IQ4_XS.gguf" \
-  "$SOURCE_MODELS/models/qwen4-35b-a3b/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf" \
-  "$SOURCE_MODELS/models/qwen4-35b-a3b/expert-profile-40x256.bin" \
-  "$SOURCE_MODELS/models/qwen4-35b-a3b/mtp-rt/experts.bin" \
-  "$SOURCE_MODELS/packs/qwen4-35b-a3b-ud-iq4_xs/.strata-prepared.json"; do
-  [ -f "$name" ] || die "missing tested Qwen4 IQ4_XS component: $name"
-done
-log "offline Strata release files present: ${#REQUIRED_FILES[@]}"
-log "Qwen4 UD-IQ4_XS model/pack source present"
+log "offline Strata Terminal files present: ${#REQUIRED_FILES[@]}"
+log "model files are not checked, copied, selected or started by this installer"
 
 gtk_ok() {
   local ver
@@ -172,8 +153,7 @@ PY
 if [ "$CHECK_ONLY" -eq 1 ]; then
   log "python3: $(python3 --version 2>&1)"
   if gtk_ok; then :; else log "GTK/WebKit2 GI bindings are not available yet (the normal run will try apt)"; fi
-  if [ -d "$MODEL_DEST" ]; then log "existing local model data: $(du -sh "$MODEL_DEST" 2>/dev/null | cut -f1)"; fi
-  df -h "$HOME_DIR" "$WIN_ROOT" | sed -n '1,3p'
+  df -h "$HOME_DIR" | sed -n '1,2p'
   log "CHECK_ONLY OK: preflight files and paths are present; nothing was installed"
   exit 0
 fi
@@ -195,29 +175,13 @@ if ! gtk_ok; then
   gtk_ok || die "GTK/WebKit2 still unavailable after apt install"
 fi
 
-STEP="space-check"
-MODEL_COMPLETE="$MODEL_DEST/.tlh-strata-windows-model-copied"
-APP_COMPLETE="$INSTALL_DIR/.tlh-strata-installed"
-if [ ! -f "$MODEL_COMPLETE" ]; then
-  model_kb=$(du -sk "$SOURCE_MODELS" | awk '{print $1}')
-  existing_kb=0
-  [ -d "$MODEL_DEST" ] && existing_kb=$(du -sk "$MODEL_DEST" | awk '{print $1}')
-  missing_kb=$((model_kb - existing_kb))
-  [ "$missing_kb" -lt 0 ] && missing_kb=0
-  margin_kb=$((4 * 1024 * 1024))
-  avail_kb=$(df -Pk "$HOME_DIR" | awk 'NR==2 {print $4}')
-  log "model source: $((model_kb / 1024 / 1024)) GiB; existing local: $((existing_kb / 1024 / 1024)) GiB; free: $((avail_kb / 1024 / 1024)) GiB; margin: 4 GiB"
-  if [ "$avail_kb" -lt $((missing_kb + margin_kb)) ]; then
-    die "not enough free space in $HOME_DIR for the copied Qwen4 model data plus Strata engine/runtime. Free some space and rerun (the copy is resumable if already started)."
-  fi
-fi
-
 mkdir -p "$APP_DATA/logs"
 
 STEP="install-app"
 if [ "$SOURCE_REPO" = "$INSTALL_DIR" ]; then
   log "already running from the installed local copy; keeping it in place"
 else
+  APP_COMPLETE="$INSTALL_DIR/.tlh-strata-installed"
   if [ -e "$INSTALL_DIR" ] && [ ! -f "$APP_COMPLETE" ]; then
     die "$INSTALL_DIR already exists and was not created by this installer; move it aside or set TLH_STRATA_INSTALL_DIR"
   fi
@@ -281,114 +245,21 @@ if [ -f "$HOME_DIR/.bashrc" ]; then
     printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$HOME_DIR/.bashrc"
 fi
 
-STEP="copy-model"
-mkdir -p "$MODEL_DEST"
-if [ -f "$MODEL_COMPLETE" ]; then
-  log "tested Qwen4 UD-IQ4_XS data was already copied; keeping local copy"
-else
-  log "copying the tested Windows Strata data (Qwen4 UD-IQ4_XS + packs) to Linux storage..."
-  log "source: $SOURCE_MODELS"
-  log "destination: $MODEL_DEST"
-  if command -v rsync >/dev/null 2>&1; then
-    rsync -a --partial "$SOURCE_MODELS/" "$MODEL_DEST/"
-  else
-    cp -a "$SOURCE_MODELS/." "$MODEL_DEST/"
-  fi
-  printf 'source=%s copied_at=%s\n' "$SOURCE_MODELS" "$(date -Is)" > "$MODEL_COMPLETE"
-  log "model/pack copy complete"
-fi
-du -sh "$MODEL_DEST" | awk '{print "local model data size: " $1}'
-
-STEP="validate-model-plan"
-PLAN_FILE="$APP_DATA/logs/strata-linux-model-plan.json"
-if ! "$STRATA_BIN" launch --family qwen4-35b-a3b --model UD-IQ4_XS \
-    --data-dir "$MODEL_DEST" --context 32768 --vision off --tune skip --mtp auto \
-    --parallel 1 --access local --port 8091 --no-api-key --yes --no-tui \
-    --feed "$FEED_URL" --plan --output json > "$PLAN_FILE"; then
-  die "Linux Strata launch --plan failed; see $PLAN_FILE"
-fi
-python3 - "$PLAN_FILE" <<'PY'
-import json, sys
-raw=open(sys.argv[1],encoding='utf-8').read().strip().splitlines()
-data=None
-for line in reversed(raw):
-    try:
-        data=json.loads(line); break
-    except Exception:
-        pass
-if not isinstance(data,dict):
-    raise SystemExit('plan output is not JSON')
-print('plan.ok =',data.get('ok'))
-if not data.get('ok'):
-    print('plan.error =',data.get('error')); raise SystemExit(1)
-p=data.get('plan') or {}; d=p.get('download') or {}; m=p.get('model') or {}
-print('plan.title =',m.get('title')); print('plan.model_gb =',m.get('model_gb'))
-print('plan.download_gb =',d.get('gb')); print('plan.engine_missing =',d.get('engine_missing'))
-print('plan.download_text =',d.get('text'))
-if float(d.get('gb') or 0) > 0:
-    raise SystemExit('Linux Strata does not see all copied model files yet; download_gb is not zero')
-PY
-
-STEP="provision-strata-linux"
-export STRATA_UPDATE_FEED="$FEED_URL"
-log "starting Linux Strata from the local offline engine feed; first start can take a while..."
-if ! "$STRATA_BIN" launch --family qwen4-35b-a3b --model UD-IQ4_XS \
-    --data-dir "$MODEL_DEST" --context 32768 --vision off --tune skip --mtp auto \
-    --parallel 1 --access local --port 8091 --no-api-key --yes --no-tui \
-    --feed "$FEED_URL" --output json; then
-  die "Strata first launch failed; engine/model logs are in $APP_DATA/logs and $STRATA_HOME"
-fi
-python3 - <<'PY'
-import time, urllib.request
-last=None
-for _ in range(40):
-    try:
-        with urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=1.5) as r:
-            body=r.read().decode('utf-8','replace')
-            print('Strata /health HTTP', r.status, body[:300])
-            raise SystemExit(0 if r.status == 200 else 1)
-    except SystemExit:
-        raise
-    except Exception as exc:
-        last=exc; time.sleep(0.5)
-print('Strata health check failed:', last); raise SystemExit(1)
-PY
-log "Strata Linux is running on 127.0.0.1:8091; Linux engine/model are local now"
-
 STEP="desktop-shortcut"
 bash "$INSTALL_DIR/shell/linux/install-desktop-entry.sh"
 APPS_ENTRY="$DATA_ROOT/applications/tlh-strata.desktop"
 [ -f "$APPS_ENTRY" ] || die "desktop entry was not written: $APPS_ENTRY"
 if grep -qF "$WIN_ROOT" "$APPS_ENTRY"; then die "desktop entry still points at WinD"; fi
 log "shortcut/menu entry point to the local install only"
-
-STEP="launch-app"
-unset STRATA_UPDATE_FEED
-log "WinD is no longer needed by the installed runtime; local app data: $APP_DATA"
-if [ "$SKIP_START" -eq 0 ]; then
-  (
-    export TLH_STRATA_DATA="$APP_DATA"
-    export STRATA_DATA_DIR="$STRATA_HOME"
-    nohup bash "$INSTALL_DIR/shell/linux/run.sh" >> "$APP_DATA/logs/installed-app-launch.log" 2>&1 &
-    echo $! > "$APP_DATA/installed-app.pid"
-  )
-  sleep 2
-  LAUNCHED_PID="$(cat "$APP_DATA/installed-app.pid" 2>/dev/null || true)"
-  if [ -n "$LAUNCHED_PID" ] && kill -0 "$LAUNCHED_PID" 2>/dev/null; then
-    log "installed GTK app launched (pid $LAUNCHED_PID). If its window is not visible, read $APP_DATA/logs/installed-app-launch.log"
-  else
-    log "launcher exited quickly; see $APP_DATA/logs/installed-app-launch.log (the installation itself is complete)"
-  fi
-else
-  log "--skip-start requested; not opening the app"
-fi
+stop_feed
+unset STRATA_UPDATE_FEED STRATA_FEED
 
 STEP="done"
-log "app: $INSTALL_DIR"
-log "desktop shortcut: see install-desktop-entry.sh output above"
-log "Linux app data: $APP_DATA"
+log "installed app: $INSTALL_DIR"
+log "Strata Terminal: $STRATA_BIN"
+log "TLH-strata user data directory: $APP_DATA"
 log "Strata home: $STRATA_HOME"
-log "Strata model data: $MODEL_DEST"
-log "Strata API: http://127.0.0.1:8091"
-log "After this script returns, normal use no longer reads the WinD mount."
+log "No model files were copied, checked, selected or started. Strata was not started."
+log "Model/engine setup is left to the user; after that, open TLH-strata from the desktop shortcut."
+log "Normal app use does not read the WinD mount."
 exit 0
