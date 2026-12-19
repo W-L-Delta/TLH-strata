@@ -61,6 +61,15 @@ for _name in ("NO_PROXY", "no_proxy"):
             _parts.append(_host)
     os.environ[_name] = ",".join(_parts)
 
+# A checkout may live on a Windows/NTFS drive shared with the Windows build.
+# Keep Linux's config, chats and logs in the Linux user's own data directory
+# so Windows paths in <repo>/data/config.json never leak into Linux launches.
+# Explicitly setting TLH_STRATA_DATA (portable/testing) still wins.
+if os.name == "posix" and not os.environ.get("TLH_STRATA_DATA"):
+    _xdg = os.environ.get("XDG_DATA_HOME", "")
+    _base = Path(_xdg).expanduser() if _xdg and Path(_xdg).is_absolute() else Path.home() / ".local/share"
+    os.environ["TLH_STRATA_DATA"] = str(_base / "tlh-strata")
+
 
 def data_dir() -> Path:
     raw = os.environ.get("TLH_STRATA_DATA")
